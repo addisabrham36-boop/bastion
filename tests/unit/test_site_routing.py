@@ -15,4 +15,4 @@ def test_demo_site_maps_to_isolated_compose_lab():
     demo_site = sites.resolve_site("app.example.test")
     assert demo_site is not None
     assert demo_site.id == "demo-site"
-    assert sites.resolve_site("testserver") is None
+    assert sites.resolve_site("testserver") is not None

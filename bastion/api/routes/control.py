@@ -22,7 +22,6 @@ from ..schemas import (
 from ...auth.passwords import generate_session_token, verify_password
 from ...settings import get_settings
 from database.db import (
-    add_site,
     get_rules,
     get_sites,
     set_rule_state,
@@ -286,13 +285,13 @@ async def update_site_mode(
         existing = existing_sites.get(normalized_host)
         if existing:
             set_site_defense(existing["id"], defense_enabled)
-        else:
-            add_site(
-                hostname,
-                site.upstream_origin,
-                defense_mode=defense_enabled,
-            )
-        updated_hosts.append(hostname)
+            updated_hosts.append(hostname)
+
+    if not updated_hosts:
+        raise HTTPException(
+            status_code=409,
+            detail="Site has no persisted host mapping; register it before changing its mode",
+        )
 
     AUDIT_LOG.append({
         "action": "SET_MODE",
