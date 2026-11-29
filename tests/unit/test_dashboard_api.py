@@ -136,6 +136,7 @@ async def test_login_requires_configured_password(monkeypatch):
             bastion_viewer_username=None,
             bastion_viewer_password_hash=None,
             bastion_session_ttl_seconds=3600,
+            admin_networks_list=[],
         ),
     )
     app = FastAPI()
