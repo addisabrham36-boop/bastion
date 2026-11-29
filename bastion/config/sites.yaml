@@ -32,7 +32,7 @@ sites:
   - id: demo-site
     hostnames:
       - app.example.test
-    upstream_origin: http://127.0.0.1:5000
+    upstream_origin: http://demo-upstream:5000
     verify_upstream_tls: true
     mode: detection
     allowed_methods:
