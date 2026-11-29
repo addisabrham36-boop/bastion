@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from bastion.api.routes import control
 from bastion.api.routes.control import router as control_router
 from bastion.auth.passwords import hash_password, verify_password
+from bastion.proxy.router import SiteRepository
+from database.db import get_sites, init_db, set_site_defense
 
 
 def test_password_hashing():
@@ -26,7 +28,9 @@ async def test_control_api_auth_and_roles(monkeypatch):
         "test-viewer-token": {"role": "viewer", "expires_at": 4_102_444_800},
         "test-admin-token": {"role": "admin", "expires_at": 4_102_444_800},
     })
+    init_db()
     app = FastAPI()
+    app.state.site_repo = SiteRepository.load_from_yaml("bastion/config/sites.yaml")
     app.include_router(control_router)
     transport = ASGITransport(app=app)
 
@@ -42,7 +46,7 @@ async def test_control_api_auth_and_roles(monkeypatch):
 
         # 3. Viewer token cannot perform admin mutations
         resp = await client.post(
-            "/api/v1/sites/demo/mode",
+            "/api/v1/sites/portfolio-netlify/mode",
             headers={"Authorization": "Bearer test-viewer-token"},
             json={"mode": "prevention"},
         )
@@ -50,12 +54,38 @@ async def test_control_api_auth_and_roles(monkeypatch):
 
         # 4. Admin token can perform mutations and records audit log
         resp = await client.post(
-            "/api/v1/sites/demo/mode",
+            "/api/v1/sites/portfolio-netlify/mode",
             headers={"Authorization": "Bearer test-admin-token"},
             json={"mode": "prevention"},
         )
         assert resp.status_code == 200
         assert resp.json()["mode"] == "prevention"
+        portfolio_hosts = {
+            "abrham-addis-portfolio.netlify.app",
+            "127.0.0.1",
+            "localhost",
+            "127.0.0.1:8080",
+            "localhost:8080",
+        }
+        persisted = {
+            row["domain"]: row["defense_mode"]
+            for row in get_sites()
+            if row["domain"] in portfolio_hosts
+        }
+        assert persisted and all(persisted.values())
+
+        # Restore the default detection mode after verifying persistence.
+        restore = await client.post(
+            "/api/v1/sites/portfolio-netlify/mode",
+            headers={"Authorization": "Bearer test-admin-token"},
+            json={"mode": "detection"},
+        )
+        assert restore.status_code == 200
+        assert all(
+            not row["defense_mode"]
+            for row in get_sites()
+            if row["domain"] in portfolio_hosts
+        )
 
         # Check audit trail
         resp = await client.get("/api/v1/audit", headers={"Authorization": "Bearer test-admin-token"})

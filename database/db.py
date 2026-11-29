@@ -103,6 +103,18 @@ def init_db():
                     (domain, upstream, ssl_status, defense_mode),
                 )
 
+        # Keep the optional lab target routable through the WAF when its Compose
+        # profile is enabled. The host aliases match bastion/config/sites.yaml.
+        lab_sites = [
+            ("app.example.test", "http://demo-upstream:5000", "Active", 0),
+            ("testserver", "http://demo-upstream:5000", "Active", 0),
+        ]
+        for domain, upstream, ssl_status, defense_mode in lab_sites:
+            conn.execute(
+                "INSERT OR IGNORE INTO protected_sites (domain, upstream, ssl_status, defense_mode) VALUES (?, ?, ?, ?)",
+                (domain, upstream, ssl_status, defense_mode),
+            )
+
         # Remove obsolete orphan rule 942300 if present
         conn.execute("DELETE FROM waf_rules WHERE rule_id = '942300'")
 

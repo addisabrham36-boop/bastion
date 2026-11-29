@@ -21,7 +21,12 @@ def run_proxy(host: str = "0.0.0.0", port: int = 8080):
 def run_gateway(host: str = "0.0.0.0", port: int = 9000):
     from bastion.app import create_app
     from bastion.api.routes.control import router as control_router
-    app = create_app()
+    from bastion.proxy.router import SiteRepository
+    from bastion.settings import get_settings
+
+    settings = get_settings()
+    app = create_app(settings)
+    app.state.site_repo = SiteRepository.load_from_yaml(settings.bastion_site_config)
     app.include_router(control_router)
     uvicorn.run(app, host=host, port=port, log_level="info")
 

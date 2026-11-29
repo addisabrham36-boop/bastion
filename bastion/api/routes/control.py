@@ -21,6 +21,7 @@ from ..schemas import (
 )
 from ...auth.passwords import generate_session_token, verify_password
 from ...settings import get_settings
+from database.db import add_site, get_sites, set_site_defense
 
 logger = logging.getLogger(__name__)
 
@@ -224,12 +225,53 @@ async def get_overview_stats(
 
 
 @router.post("/sites/{site_id}/mode")
-async def update_site_mode(site_id: str, req: SiteModeUpdateRequest, user=Depends(require_role("admin"))):
+async def update_site_mode(
+    site_id: str,
+    req: SiteModeUpdateRequest,
+    request: Request,
+    user=Depends(require_role("admin")),
+):
     mode = req.mode.lower()
     if mode not in ("detection", "prevention"):
         raise HTTPException(status_code=400, detail="Mode must be 'detection' or 'prevention'")
-    AUDIT_LOG.append({"action": "SET_MODE", "site_id": site_id, "mode": mode, "actor": user["role"]})
-    return {"status": "success", "site_id": site_id, "mode": mode}
+
+    site_repo = getattr(request.app.state, "site_repo", None)
+    site = site_repo.get_site(site_id) if site_repo else None
+    if site is None:
+        raise HTTPException(status_code=404, detail="Unknown protected site")
+
+    defense_enabled = mode == "prevention"
+    existing_sites = {
+        entry["domain"].lower().strip(): entry
+        for entry in get_sites()
+        if entry.get("domain")
+    }
+    updated_hosts = []
+    for hostname in site.hostnames:
+        normalized_host = hostname.lower().strip()
+        existing = existing_sites.get(normalized_host)
+        if existing:
+            set_site_defense(existing["id"], defense_enabled)
+        else:
+            add_site(
+                hostname,
+                site.upstream_origin,
+                defense_mode=defense_enabled,
+            )
+        updated_hosts.append(hostname)
+
+    AUDIT_LOG.append({
+        "action": "SET_MODE",
+        "site_id": site_id,
+        "mode": mode,
+        "actor": user["role"],
+    })
+    return {
+        "status": "success",
+        "site_id": site_id,
+        "mode": mode,
+        "updated_hosts": updated_hosts,
+    }
 
 
 @router.get("/audit")
