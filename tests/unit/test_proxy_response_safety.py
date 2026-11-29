@@ -64,7 +64,7 @@ async def test_bounded_body_rejects_streamed_oversize_without_content_length():
 @pytest.mark.asyncio
 async def test_bounded_body_rejects_invalid_content_length():
     request = make_request(b"")
-    request._headers = [(b"content-length", b"not-a-number")]
+    request.scope["headers"] = [(b"content-length", b"not-a-number")]
     with pytest.raises(ValueError):
         await _read_bounded_body(request, 4)
 
