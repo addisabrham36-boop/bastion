@@ -23,20 +23,17 @@
 - Verified the full Docker Compose stack and lab profile in CI, including authenticated control-plane actions, WAF prevention, and IOC CRUD.
 - Added regression tests for the new body-limit and response-rendering behavior, and updated session-related tests.
 
-## Verified release blockers
+## Remaining release blockers
 
 | Area | Finding | Required work |
 |---|---|---|
 | Site routing | The live proxy resolves upstream destinations and enforcement mode from SQLite, while thresholds and other site policy come from YAML. There are two sources of truth. | Consolidate site configuration and runtime state behind one repository/service. |
-| Vulnerable lab | The lab-profile smoke test verifies the container-to-container path through the WAF. The lab remains intentionally vulnerable and must stay isolated. | Keep it loopback-bound and disabled unless explicitly enabled for a controlled demonstration. |
 | Rule management | Authenticated rule listing and single-rule toggling now persist to SQLite. Category/bulk controls and dashboard integration are not implemented. | Add category/bulk operations if needed and connect them to a secured dashboard. |
 | Threat intelligence feeds | Authenticated IOC create/list/delete operations now support IP, domain, and path indicators in Redis. Automated feed import, hash indicators, durable audit history, and feed provenance workflows remain incomplete. | Add feed ingestion, hash indicators, and persistent audit/provenance storage. |
 | Dashboard | `dashboard/index.html` and `api/server.py` are legacy components. The old API includes unauthenticated state-changing endpoints and wildcard credentialed CORS. The active Compose stack does not run it. | Replace or secure the old API, implement CSRF/CORS policy, and integrate the dashboard with the authenticated Control API. |
 | Sessions | Sessions are process-local, expire, and can be revoked with logout. They disappear on restart and are not shared across multiple gateway workers. | Use a shared session store for multi-worker or horizontally scaled deployments. |
 | Body policy | Streaming now enforces the global `BASTION_MAX_BODY_BYTES` limit. Per-site `max_body_bytes` still needs to be enforced consistently. | Apply the effective minimum of global and site limits and test boundary cases. |
-| Compose runtime | The full-stack smoke job passed, including service startup, lab routing, authenticated mode changes, WAF blocking, and IOC operations. | Re-run the smoke job for every release candidate and test on the intended deployment host. |
 | Telemetry readiness | The fake telemetry health check was disabled. The worker still has no real heartbeat proving Redis consumption and successful OpenSearch indexing. | Add a real worker heartbeat/readiness signal and alert on stale heartbeats. |
-| Dashboard | `dashboard/index.html` and `api/server.py` are legacy components. The old API includes unauthenticated state-changing endpoints and wildcard credentialed CORS. The active Compose stack does not run it. | Replace or secure the old API, implement CSRF/CORS policy, and integrate the dashboard with the authenticated Control API. |
 | Launcher TLS | The launcher no longer uses shell command strings or a fallback OpenSearch password. Its local loopback health check still uses curl's self-signed-certificate bypass. | Keep that exception restricted to the loopback development endpoint; use CA verification for any non-local deployment. |
 | Documentation | Historical test totals and port references are inconsistent across older documents. | Re-run the suite and update documentation only from observed results. |
 
@@ -56,7 +53,7 @@ A release should not be tagged or merged as production-ready until all of the fo
 1. The full test suite passes from a clean checkout, including the newly added regression tests.
 2. Docker Compose starts with only documented environment variables and every service reports a meaningful health state.
 3. Site routing and mode changes have one authoritative source of truth and persist across restarts.
-4. The vulnerable lab is demonstrably reachable through the WAF only when explicitly enabled.
+4. The vulnerable lab remains loopback-bound and can only be started through the explicit lab profile.
 5. Control API authentication, authorization, session revocation, rule management, and IOC management are tested.
 6. The dashboard is either integrated securely or clearly removed from the supported feature list.
 7. Request-size limits, error rendering, proxy header handling, and upstream routing have regression coverage.
