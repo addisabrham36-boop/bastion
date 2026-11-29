@@ -42,7 +42,7 @@ The legacy SOC frontend in `dashboard/index.html` and its API in `api/server.py`
    cp .env.example .env
    ```
 
-3. Set strong, unique values for `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and `OPENSEARCH_PASSWORD` in `.env`. Keep `.env` private.
+3. Set the same strong password for `OPENSEARCH_INITIAL_ADMIN_PASSWORD`, `OPENSEARCH_PASSWORD`, and `OPENSEARCH_DASHBOARDS_PASSWORD` in `.env` unless you deliberately configure separate OpenSearch users. Keep `.env` private.
 4. Build and start the stack:
 
    ```bash
