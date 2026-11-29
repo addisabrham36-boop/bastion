@@ -69,24 +69,39 @@ def require_role(required_role: str):
 async def login(req: LoginRequest):
     settings = get_settings()
     configured_username = settings.bastion_admin_username
-    password_hash = settings.bastion_admin_password_hash
+    admin_hash = settings.bastion_admin_password_hash
+    viewer_username = settings.bastion_viewer_username
+    viewer_hash = settings.bastion_viewer_password_hash
 
-    # Do not silently fall back to a known development password.
-    if not password_hash:
+    if not admin_hash and not viewer_hash:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Admin authentication is not configured",
+            detail="Control API authentication is not configured",
         )
 
-    if req.username != configured_username or not verify_password(req.password, password_hash):
+    role = None
+    authenticated_username = None
+    if admin_hash and req.username == configured_username and verify_password(req.password, admin_hash):
+        role = "admin"
+        authenticated_username = configured_username
+    elif (
+        viewer_hash
+        and viewer_username
+        and req.username == viewer_username
+        and verify_password(req.password, viewer_hash)
+    ):
+        role = "viewer"
+        authenticated_username = viewer_username
+
+    if role is None:
         AUDIT_LOG.append({"action": "LOGIN", "user": req.username[:128], "status": "FAILURE"})
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     token = generate_session_token()
     expires_at = time.time() + settings.bastion_session_ttl_seconds
-    ACTIVE_SESSIONS[token] = {"role": "admin", "expires_at": expires_at}
-    AUDIT_LOG.append({"action": "LOGIN", "user": configured_username, "status": "SUCCESS"})
-    return LoginResponse(status="success", token=token, role="admin")
+    ACTIVE_SESSIONS[token] = {"role": role, "expires_at": expires_at}
+    AUDIT_LOG.append({"action": "LOGIN", "user": authenticated_username, "status": "SUCCESS"})
+    return LoginResponse(status="success", token=token, role=role)
 
 
 @router.get("/status", response_model=StatusResponse)

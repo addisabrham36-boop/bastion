@@ -14,7 +14,7 @@ def hash_password(password: str, salt: bytes | None = None) -> str:
     """Generate PBKDF2-HMAC-SHA256 password hash."""
     if salt is None:
         salt = os.urandom(16)
-    iterations = 100_000
+    iterations = 600_000
     derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return f"pbkdf2:sha256:{iterations}${salt.hex()}${derived.hex()}"
 
