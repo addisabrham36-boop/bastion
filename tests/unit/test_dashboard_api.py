@@ -188,6 +188,18 @@ async def test_login_uses_configured_password_hash(monkeypatch):
     assert token in control.ACTIVE_SESSIONS
     assert control.ACTIVE_SESSIONS[token]["role"] == "admin"
 
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        logout = await client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert logout.status_code == 200
+        revoked = await client.get(
+            "/api/v1/audit",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert revoked.status_code == 401
+
 
 @pytest.mark.asyncio
 async def test_expired_session_is_rejected():

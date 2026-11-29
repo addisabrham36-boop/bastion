@@ -110,6 +110,14 @@ async def login(req: LoginRequest):
     return LoginResponse(status="success", token=token, role=role)
 
 
+@router.post("/auth/logout")
+async def logout(user=Depends(require_role("viewer"))):
+    """Revoke the caller's current in-memory session."""
+    ACTIVE_SESSIONS.pop(user["token"], None)
+    AUDIT_LOG.append({"action": "LOGOUT", "actor": user["role"]})
+    return {"status": "success"}
+
+
 @router.get("/status", response_model=StatusResponse)
 async def get_system_status(request: Request):
     """
