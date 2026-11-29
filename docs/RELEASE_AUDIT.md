@@ -2,7 +2,7 @@
 
 **Branch:** `release-hardening`  
 **Audit basis:** Static review of the repository tree and source files.  
-**Execution status:** GitHub Actions run [#46260833756](https://github.com/addisabrham36-boop/bastion/actions/runs/46260833756) passed on 2026-11-29. Python compilation and Docker Compose configuration validation passed; the suite reported **408 passed, 1 skipped**; and the Compose smoke job built and started the stack, routed traffic through the isolated lab, verified admin login and mode changes, confirmed a WAF 403, and exercised IOC create/list/delete. This validates the development Compose path, not a production deployment or external TLS configuration.
+**Execution status:** GitHub Actions run [#46261258072](https://github.com/addisabrham36-boop/bastion/actions/runs/46261258072) passed on 2026-11-29 for commit `7cf7d7e`. Python compilation and Docker Compose configuration validation passed; the suite reported **411 passed, 1 skipped** (one Starlette deprecation warning); and the Compose smoke job built and started the stack, routed traffic through the isolated lab, verified admin login and mode changes, confirmed a WAF 403, and exercised IOC create/list/delete/logout. This validates the development Compose path, not a production deployment or external TLS configuration.
 
 ## Completed in this branch
 
