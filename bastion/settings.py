@@ -50,7 +50,10 @@ class Settings(BaseSettings):
     opensearch_verify_tls: bool = Field(default=False, alias="OPENSEARCH_VERIFY_TLS")
 
     # Auth & Administration
-    bastion_session_secret: str = Field(default="insecure-dev-secret-change-in-production", alias="BASTION_SESSION_SECRET")
+    bastion_admin_username: str = Field(default="admin", alias="BASTION_ADMIN_USERNAME")
+    bastion_admin_password_hash: Optional[str] = Field(default=None, alias="BASTION_ADMIN_PASSWORD_HASH")
+    bastion_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400, alias="BASTION_SESSION_TTL_SECONDS")
+    bastion_session_secret: Optional[str] = Field(default=None, alias="BASTION_SESSION_SECRET")
     bastion_admin_networks: str = Field(default="127.0.0.1/32,::1/128", alias="BASTION_ADMIN_NETWORKS")
 
     @field_validator("bastion_default_mode")

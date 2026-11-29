@@ -5,6 +5,7 @@ rules management, and IOC endpoints.
 """
 
 import logging
+import time
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel
@@ -18,18 +19,16 @@ from ..schemas import (
     StatsOverviewResponse,
     StatusResponse,
 )
-from ...auth.passwords import generate_session_token, hash_password, verify_password
-from ...proxy.router import SiteConfig, SiteRepository
+from ...auth.passwords import generate_session_token, verify_password
+from ...settings import get_settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["Control API"])
 
-# In-memory store for active admin sessions (token -> role)
-ACTIVE_SESSIONS = {
-    "dev-admin-token": "admin",
-    "dev-viewer-token": "viewer",
-}
+# Short-lived in-memory sessions. Tokens are random and never pre-seeded.
+# A process restart invalidates every session by design.
+ACTIVE_SESSIONS: dict[str, dict[str, object]] = {}
 
 # Audit trail
 AUDIT_LOG = []
@@ -42,13 +41,21 @@ def require_role(required_role: str):
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing Authorization header",
             )
-        token = authorization.replace("Bearer ", "").strip()
-        role = ACTIVE_SESSIONS.get(token)
-        if not role:
+        parts = authorization.strip().split()
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authorization must use the Bearer scheme",
+            )
+        token = parts[1]
+        session = ACTIVE_SESSIONS.get(token)
+        if not session or float(session.get("expires_at", 0)) <= time.time():
+            ACTIVE_SESSIONS.pop(token, None)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or expired session token",
             )
+        role = str(session.get("role", ""))
         if required_role == "admin" and role != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -60,13 +67,26 @@ def require_role(required_role: str):
 
 @router.post("/auth/login", response_model=LoginResponse)
 async def login(req: LoginRequest):
-    # Demonstration authentication verification
-    if req.username == "admin" and req.password == "BastionAdmin2026!":
-        token = generate_session_token()
-        ACTIVE_SESSIONS[token] = "admin"
-        AUDIT_LOG.append({"action": "LOGIN", "user": "admin", "status": "SUCCESS"})
-        return LoginResponse(status="success", token=token, role="admin")
-    raise HTTPException(status_code=401, detail="Invalid username or password")
+    settings = get_settings()
+    configured_username = settings.bastion_admin_username
+    password_hash = settings.bastion_admin_password_hash
+
+    # Do not silently fall back to a known development password.
+    if not password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin authentication is not configured",
+        )
+
+    if req.username != configured_username or not verify_password(req.password, password_hash):
+        AUDIT_LOG.append({"action": "LOGIN", "user": req.username[:128], "status": "FAILURE"})
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = generate_session_token()
+    expires_at = time.time() + settings.bastion_session_ttl_seconds
+    ACTIVE_SESSIONS[token] = {"role": "admin", "expires_at": expires_at}
+    AUDIT_LOG.append({"action": "LOGIN", "user": configured_username, "status": "SUCCESS"})
+    return LoginResponse(status="success", token=token, role="admin")
 
 
 @router.get("/status", response_model=StatusResponse)
@@ -114,7 +134,10 @@ async def get_system_status(request: Request):
             try:
                 groups = await redis_client.xinfo_groups("bastion:events:v1")
                 for group in groups:
-                    if group.get("name", b"").decode("utf-8", errors="replace") if isinstance(group.get("name"), bytes) else group.get("name", "") == "bastion_telemetry_workers":
+                    group_name = group.get("name", "")
+                    if isinstance(group_name, bytes):
+                        group_name = group_name.decode("utf-8", errors="replace")
+                    if group_name == "bastion_telemetry_workers":
                         worker_queue_lag = group.get("lag", group.get("pending", 0))
                         break
             except Exception:

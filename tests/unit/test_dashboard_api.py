@@ -5,6 +5,8 @@ Unit tests for Milestone 8: Secure Dashboard API, role authorization, and audit 
 import pytest
 from httpx import AsyncClient, ASGITransport
 from fastapi import FastAPI
+from types import SimpleNamespace
+from bastion.api.routes import control
 from bastion.api.routes.control import router as control_router
 from bastion.auth.passwords import hash_password, verify_password
 
@@ -18,7 +20,12 @@ def test_password_hashing():
 
 
 @pytest.mark.asyncio
-async def test_control_api_auth_and_roles():
+async def test_control_api_auth_and_roles(monkeypatch):
+    control.ACTIVE_SESSIONS.clear()
+    control.ACTIVE_SESSIONS.update({
+        "test-viewer-token": {"role": "viewer", "expires_at": 4_102_444_800},
+        "test-admin-token": {"role": "admin", "expires_at": 4_102_444_800},
+    })
     app = FastAPI()
     app.include_router(control_router)
     transport = ASGITransport(app=app)
@@ -29,14 +36,14 @@ async def test_control_api_auth_and_roles():
         assert resp.status_code == 401
 
         # 2. Viewer token can access overview
-        resp = await client.get("/api/v1/overview", headers={"Authorization": "Bearer dev-viewer-token"})
+        resp = await client.get("/api/v1/overview", headers={"Authorization": "Bearer test-viewer-token"})
         assert resp.status_code == 200
         assert resp.json()["total_requests"] >= 0
 
         # 3. Viewer token cannot perform admin mutations
         resp = await client.post(
             "/api/v1/sites/demo/mode",
-            headers={"Authorization": "Bearer dev-viewer-token"},
+            headers={"Authorization": "Bearer test-viewer-token"},
             json={"mode": "prevention"},
         )
         assert resp.status_code == 403
@@ -44,14 +51,83 @@ async def test_control_api_auth_and_roles():
         # 4. Admin token can perform mutations and records audit log
         resp = await client.post(
             "/api/v1/sites/demo/mode",
-            headers={"Authorization": "Bearer dev-admin-token"},
+            headers={"Authorization": "Bearer test-admin-token"},
             json={"mode": "prevention"},
         )
         assert resp.status_code == 200
         assert resp.json()["mode"] == "prevention"
 
         # Check audit trail
-        resp = await client.get("/api/v1/audit", headers={"Authorization": "Bearer dev-admin-token"})
+        resp = await client.get("/api/v1/audit", headers={"Authorization": "Bearer test-admin-token"})
         assert resp.status_code == 200
         entries = resp.json()
         assert any(e.get("action") == "SET_MODE" for e in entries)
+
+
+@pytest.mark.asyncio
+async def test_login_requires_configured_password(monkeypatch):
+    control.ACTIVE_SESSIONS.clear()
+    monkeypatch.setattr(
+        control,
+        "get_settings",
+        lambda: SimpleNamespace(
+            bastion_admin_username="admin",
+            bastion_admin_password_hash=None,
+            bastion_session_ttl_seconds=3600,
+        ),
+    )
+    app = FastAPI()
+    app.include_router(control_router)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "anything"},
+        )
+    assert response.status_code == 503
+    assert not control.ACTIVE_SESSIONS
+
+
+@pytest.mark.asyncio
+async def test_login_uses_configured_password_hash(monkeypatch):
+    control.ACTIVE_SESSIONS.clear()
+    password_hash = hash_password("correct horse battery staple")
+    monkeypatch.setattr(
+        control,
+        "get_settings",
+        lambda: SimpleNamespace(
+            bastion_admin_username="operator",
+            bastion_admin_password_hash=password_hash,
+            bastion_session_ttl_seconds=3600,
+        ),
+    )
+    app = FastAPI()
+    app.include_router(control_router)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        bad = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "operator", "password": "wrong"},
+        )
+        good = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "operator", "password": "correct horse battery staple"},
+        )
+    assert bad.status_code == 401
+    assert good.status_code == 200
+    token = good.json()["token"]
+    assert token in control.ACTIVE_SESSIONS
+    assert control.ACTIVE_SESSIONS[token]["role"] == "admin"
+
+
+@pytest.mark.asyncio
+async def test_expired_session_is_rejected():
+    control.ACTIVE_SESSIONS.clear()
+    control.ACTIVE_SESSIONS["expired-token"] = {"role": "admin", "expires_at": 1}
+    app = FastAPI()
+    app.include_router(control_router)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/audit",
+            headers={"Authorization": "Bearer expired-token"},
+        )
+    assert response.status_code == 401
+    assert "expired-token" not in control.ACTIVE_SESSIONS
