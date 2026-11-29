@@ -307,6 +307,115 @@ async def update_site_mode(
     }
 
 
+def _require_ioc_repository(request: Request):
+    repository = getattr(request.app.state, "ioc_repo", None)
+    if repository is None or repository.redis is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Threat-intelligence storage is unavailable",
+        )
+    return repository
+
+
+@router.get("/iocs")
+async def list_control_iocs(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+    user=Depends(require_role("viewer")),
+):
+    repository = _require_ioc_repository(request)
+    records = await repository.list_iocs(limit=limit)
+    if repository.is_degraded:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Threat-intelligence storage is degraded",
+        )
+    return records
+
+
+@router.post("/iocs")
+async def create_control_ioc(
+    req: IOCCreateRequest,
+    request: Request,
+    user=Depends(require_role("admin")),
+):
+    repository = _require_ioc_repository(request)
+    try:
+        if req.type == "ip":
+            repository.canonicalize_ip(req.indicator)
+            added = await repository.add_ip_ioc(
+                ip=req.indicator,
+                source=req.source,
+                reason=req.reason,
+                ttl_seconds=req.ttl_seconds,
+                confidence=req.confidence,
+            )
+        elif req.type == "domain":
+            repository.canonicalize_domain(req.indicator)
+            added = await repository.add_domain_ioc(
+                domain=req.indicator,
+                source=req.source,
+                reason=req.reason,
+                ttl_seconds=req.ttl_seconds,
+                confidence=req.confidence,
+                allow_subdomains=req.allow_subdomains,
+            )
+        else:
+            repository.canonicalize_path(req.indicator)
+            added = await repository.add_path_ioc(
+                path=req.indicator,
+                source=req.source,
+                reason=req.reason,
+                ttl_seconds=req.ttl_seconds,
+                confidence=req.confidence,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not added:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Indicator could not be stored",
+        )
+
+    AUDIT_LOG.append({
+        "action": "ADD_IOC",
+        "type": req.type,
+        "indicator": req.indicator[:2048],
+        "actor": user["role"],
+    })
+    return {"status": "success", "type": req.type, "indicator": req.indicator}
+
+
+@router.delete("/iocs/{ioc_type}")
+async def delete_control_ioc(
+    ioc_type: str,
+    request: Request,
+    indicator: str = Query(min_length=1, max_length=2048),
+    user=Depends(require_role("admin")),
+):
+    repository = _require_ioc_repository(request)
+    if ioc_type == "ip":
+        removed = await repository.remove_ip_ioc(indicator)
+    elif ioc_type == "domain":
+        removed = await repository.remove_domain_ioc(indicator)
+    elif ioc_type == "path":
+        removed = await repository.remove_path_ioc(indicator)
+    else:
+        raise HTTPException(status_code=400, detail="IOC type must be ip, domain, or path")
+
+    if not removed:
+        raise HTTPException(status_code=404, detail="Indicator not found")
+
+    AUDIT_LOG.append({
+        "action": "REMOVE_IOC",
+        "type": ioc_type,
+        "indicator": indicator[:2048],
+        "actor": user["role"],
+    })
+    return {"status": "success", "type": ioc_type, "indicator": indicator}
+
+
 @router.get("/audit")
 async def get_audit_trail(user=Depends(require_role("admin"))):
     return AUDIT_LOG
