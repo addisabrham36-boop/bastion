@@ -75,7 +75,7 @@ docker compose --profile lab up -d demo-upstream
 docker compose stop demo-upstream
 ```
 
-It is intentionally unsafe and must remain isolated. The `app.example.test` host is mapped to `demo-upstream:5000` and covered by a unit test. The full Docker runtime path has not yet been exercised, so verify it with the lab profile before relying on it.
+It is intentionally unsafe and must remain isolated. The `app.example.test` host is mapped to `demo-upstream:5000`. GitHub Actions exercises the Docker runtime path with the lab profile, checks WAF-to-lab routing, verifies authenticated control-plane actions, and confirms that a SQL injection test request is blocked with HTTP 403. This is a development smoke test, not a production security certification.
 
 ## Control API authentication
 
