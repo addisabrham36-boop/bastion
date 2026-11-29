@@ -87,7 +87,23 @@ Generate a PBKDF2 password hash from the project root:
 python -c "from bastion.auth.passwords import hash_password; print(hash_password('replace-this-password'))"
 ```
 
-Put the resulting value in `BASTION_ADMIN_PASSWORD_HASH` in `.env`, and set `BASTION_ADMIN_USERNAME` to the desired administrator name. Sessions are held in process memory and expire after `BASTION_SESSION_TTL_SECONDS`; restarting the gateway invalidates them.
+Put the resulting value in `BASTION_ADMIN_PASSWORD_HASH` in `.env`, and set `BASTION_ADMIN_USERNAME` to the desired administrator name. Optional read-only credentials can be configured with `BASTION_VIEWER_USERNAME` and `BASTION_VIEWER_PASSWORD_HASH`. Sessions are held in process memory, can be revoked with `POST /api/v1/auth/logout`, and expire after `BASTION_SESSION_TTL_SECONDS`; restarting the gateway invalidates all sessions. The audit trail is currently in memory as well.
+
+### Control API endpoints
+
+| Endpoint | Access | Purpose |
+|---|---|---|
+| `GET /api/v1/status` | Public health data | Component status and effective site mode |
+| `GET /api/v1/overview` | Viewer/admin | Request and detection metrics |
+| `GET /api/v1/rules` | Viewer/admin | List rules and enabled state |
+| `POST /api/v1/rules` | Admin | Enable or disable a rule |
+| `GET /api/v1/iocs` | Viewer/admin | List active Redis indicators |
+| `POST /api/v1/iocs` | Admin | Add an IP, domain, or path IOC |
+| `DELETE /api/v1/iocs/{type}` | Admin | Remove an IOC by type and indicator |
+| `POST /api/v1/sites/{site_id}/mode` | Admin | Persist detection/prevention mode |
+| `POST /api/v1/auth/logout` | Authenticated | Revoke the current session |
+
+Set `BASTION_ADMIN_NETWORKS` to a comma-separated CIDR allowlist to restrict administrator login and operations. Leave it empty when relying on the loopback-only Compose port binding.
 
 ## Configuration
 
@@ -96,6 +112,7 @@ Important variables are documented in `.env.example`. Compose uses service DNS n
 - `BASTION_DEFAULT_MODE`: default decision mode (`detection` or `prevention`).
 - `BASTION_MAX_BODY_BYTES`: maximum request body buffered by the WAF proxy.
 - `BASTION_TRUSTED_PROXY_CIDRS`: networks allowed to supply trusted forwarding headers.
+- `BASTION_ADMIN_NETWORKS`: optional CIDR allowlist for administrator access.
 - `BASTION_RATE_LIMIT_ENABLED`: global rate-limiter switch.
 - `REDIS_URL`: Redis connection string.
 - `OPENSEARCH_URL`, `OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD`: OpenSearch connection settings.
