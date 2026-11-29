@@ -28,9 +28,9 @@ class Settings(BaseSettings):
     bastion_default_mode: str = Field(default="detection", alias="BASTION_DEFAULT_MODE")  # "detection" | "prevention"
 
     # Preflight Request Limits (bytes & seconds)
-    bastion_max_body_bytes: int = Field(default=1_048_576, alias="BASTION_MAX_BODY_BYTES")      # 1 MB
-    bastion_max_path_bytes: int = Field(default=8_192, alias="BASTION_MAX_PATH_BYTES")          # 8 KB
-    bastion_max_header_bytes: int = Field(default=32_768, alias="BASTION_MAX_HEADER_BYTES")     # 32 KB
+    bastion_max_body_bytes: int = Field(default=1_048_576, ge=1, le=104_857_600, alias="BASTION_MAX_BODY_BYTES")      # 1 MB
+    bastion_max_path_bytes: int = Field(default=8_192, ge=1, le=65_536, alias="BASTION_MAX_PATH_BYTES")          # 8 KB
+    bastion_max_header_bytes: int = Field(default=32_768, ge=1, le=262_144, alias="BASTION_MAX_HEADER_BYTES")     # 32 KB
     bastion_upstream_timeout_seconds: float = Field(default=15.0, alias="BASTION_UPSTREAM_TIMEOUT_SECONDS")
 
     # Proxy Trust Boundaries
