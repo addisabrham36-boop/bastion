@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     bastion_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400, alias="BASTION_SESSION_TTL_SECONDS")
     bastion_session_secret: Optional[str] = Field(default=None, alias="BASTION_SESSION_SECRET")
     bastion_admin_networks: str = Field(default="127.0.0.1/32,::1/128", alias="BASTION_ADMIN_NETWORKS")
+    bastion_cors_origins: str = Field(default="", alias="BASTION_CORS_ORIGINS")
 
     @field_validator("bastion_default_mode")
     @classmethod
@@ -73,6 +74,10 @@ class Settings(BaseSettings):
     @property
     def admin_networks_list(self) -> List[str]:
         return [cidr.strip() for cidr in self.bastion_admin_networks.split(",") if cidr.strip()]
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [origin.strip() for origin in self.bastion_cors_origins.split(",") if origin.strip()]
 
 
 _settings_instance: Optional[Settings] = None

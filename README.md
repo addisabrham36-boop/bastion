@@ -100,6 +100,7 @@ Important variables are documented in `.env.example`. Compose uses service DNS n
 - `REDIS_URL`: Redis connection string.
 - `OPENSEARCH_URL`, `OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD`: OpenSearch connection settings.
 - `OPENSEARCH_VERIFY_TLS`: TLS certificate verification policy.
+- `BASTION_CORS_ORIGINS`: comma-separated browser origins allowed to call the Control API. Empty by default.
 
 Keep the published host ports bound to loopback unless a deliberate network exposure plan, authentication, TLS, and firewall policy are in place.
 

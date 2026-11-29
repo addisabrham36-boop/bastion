@@ -85,14 +85,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.ready = False
 
-    # Standard security headers & CORS
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "PATCH"],
-        allow_headers=["*"],
-    )
+    # Cross-origin access is disabled by default. Only explicitly configured
+    # origins may call the Control API from a browser.
+    if settings.cors_origins_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins_list,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "PATCH"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     # Health endpoints
     @app.get("/health/live", tags=["Health"])
