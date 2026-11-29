@@ -12,6 +12,7 @@ import redis.asyncio as aioredis
 
 from .logging_config import configure_logging
 from .storage.ioc_repository import RedisIOCRepository
+from database.db import init_db
 from .settings import Settings, get_settings
 
 logger = logging.getLogger("bastion.app")
@@ -28,6 +29,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = getattr(app.state, "settings", get_settings())
     configure_logging(settings.bastion_log_level)
     logger.info("Starting Bastion WAF Gateway (env=%s, mode=%s)", settings.bastion_env, settings.bastion_default_mode)
+
+    # Ensure the shared SQLite control-plane schema exists before the gateway
+    # advertises readiness or accepts site/rule management requests.
+    init_db()
 
     # Initialize the Redis-backed IOC repository. Redis is optional for local
     # development, but management endpoints report unavailable when it is down.
