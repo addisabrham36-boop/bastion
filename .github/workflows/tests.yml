@@ -55,7 +55,7 @@ jobs:
         run: |
           sudo sysctl -w vm.max_map_count=262144
           cp .env.example .env
-          ADMIN_HASH="$(python -c "from bastion.auth.passwords import hash_password; print(hash_password('SmokeTestPassword2026!'))")"
+          ADMIN_HASH=$(python -c 'from bastion.auth.passwords import hash_password; print(hash_password("SmokeTestPassword2026!"))')
           sed -i "s/^BASTION_ADMIN_PASSWORD_HASH=.*/BASTION_ADMIN_PASSWORD_HASH=${ADMIN_HASH}/" .env
 
       - name: Start infrastructure and WAF
