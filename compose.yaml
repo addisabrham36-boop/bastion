@@ -101,12 +101,9 @@ services:
     depends_on:
       - redis
       - opensearch
+    # No fake health check: worker readiness needs a real Redis/OpenSearch heartbeat.
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, sys; sys.exit(0 if os.path.exists('/proc/1') else 1)"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
+      disable: true
 
   demo-upstream:
     build:
