@@ -10,7 +10,7 @@ from bastion.api.routes import control
 from bastion.api.routes.control import router as control_router
 from bastion.auth.passwords import hash_password, verify_password
 from bastion.proxy.router import SiteRepository
-from database.db import get_sites, init_db, set_site_defense
+from database.db import get_enabled_rule_ids, get_rules, get_sites, init_db
 
 
 def test_password_hashing():
@@ -51,6 +51,36 @@ async def test_control_api_auth_and_roles(monkeypatch):
             json={"mode": "prevention"},
         )
         assert resp.status_code == 403
+
+        # Viewer can inspect rules but cannot mutate them.
+        rules_response = await client.get(
+            "/api/v1/rules",
+            headers={"Authorization": "Bearer test-viewer-token"},
+        )
+        assert rules_response.status_code == 200
+        assert any(rule["rule_id"] == "942100" for rule in rules_response.json())
+
+        viewer_toggle = await client.post(
+            "/api/v1/rules",
+            headers={"Authorization": "Bearer test-viewer-token"},
+            json={"rule_id": "942100", "enabled": False},
+        )
+        assert viewer_toggle.status_code == 403
+
+        admin_toggle = await client.post(
+            "/api/v1/rules",
+            headers={"Authorization": "Bearer test-admin-token"},
+            json={"rule_id": "942100", "enabled": False},
+        )
+        assert admin_toggle.status_code == 200
+        assert "942100" not in get_enabled_rule_ids()
+        restore_rule = await client.post(
+            "/api/v1/rules",
+            headers={"Authorization": "Bearer test-admin-token"},
+            json={"rule_id": "942100", "enabled": True},
+        )
+        assert restore_rule.status_code == 200
+        assert "942100" in get_enabled_rule_ids()
 
         # 4. Admin token can perform mutations and records audit log
         resp = await client.post(

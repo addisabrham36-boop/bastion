@@ -21,7 +21,13 @@ from ..schemas import (
 )
 from ...auth.passwords import generate_session_token, verify_password
 from ...settings import get_settings
-from database.db import add_site, get_sites, set_site_defense
+from database.db import (
+    add_site,
+    get_rules,
+    get_sites,
+    set_rule_state,
+    set_site_defense,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -192,13 +198,18 @@ async def get_system_status(request: Request):
     # Overall system status
     system_status = "healthy" if redis_connected else "degraded"
 
-    # Mode from default site
+    # Report the effective persisted mode used by the live proxy.
     mode = "detection"
-    site_repo = getattr(request.app.state, "site_repo", None)
-    if site_repo:
-        default_site = site_repo.resolve_site("127.0.0.1:8080") or site_repo.resolve_site("localhost:8080")
-        if default_site:
-            mode = default_site.mode
+    db_sites = get_sites()
+    default_site = next(
+        (site for site in db_sites if site["domain"] == "127.0.0.1:8080"),
+        None,
+    ) or next(
+        (site for site in db_sites if site["domain"] == "localhost:8080"),
+        None,
+    )
+    if default_site:
+        mode = "prevention" if default_site["defense_mode"] else "detection"
 
     return StatusResponse(
         status=system_status,
@@ -222,6 +233,29 @@ async def get_overview_stats(
 
     stats = get_control_overview_stats(time_range=time_range)
     return StatsOverviewResponse(**stats)
+
+
+@router.get("/rules")
+async def list_control_rules(user=Depends(require_role("viewer"))):
+    """List the registered WAF rules and their persisted enabled state."""
+    return get_rules()
+
+
+@router.post("/rules")
+async def update_control_rule(req: RuleToggleRequest, user=Depends(require_role("admin"))):
+    """Enable or disable a registered WAF rule."""
+    known_rule_ids = {rule["rule_id"] for rule in get_rules()}
+    if req.rule_id not in known_rule_ids:
+        raise HTTPException(status_code=404, detail="Unknown rule ID")
+
+    set_rule_state(req.rule_id, req.enabled)
+    AUDIT_LOG.append({
+        "action": "SET_RULE_STATE",
+        "rule_id": req.rule_id,
+        "enabled": req.enabled,
+        "actor": user["role"],
+    })
+    return {"status": "success", "rule_id": req.rule_id, "enabled": req.enabled}
 
 
 @router.post("/sites/{site_id}/mode")
