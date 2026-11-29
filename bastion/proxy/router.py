@@ -29,8 +29,8 @@ class SiteConfig(BaseModel):
     allowed_methods: List[str] = [
         "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
     ]
-    max_body_bytes: int = 1_048_576
-    max_path_bytes: int = 8_192
+    max_body_bytes: int = Field(default=1_048_576, ge=1, le=104_857_600)
+    max_path_bytes: int = Field(default=8_192, ge=1, le=65_536)
     rule_profile: str = "default"
     score_thresholds: ScoreThresholds = Field(default_factory=ScoreThresholds)
     rate_limits: Dict[str, RateLimitConfig] = Field(default_factory=dict)

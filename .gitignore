@@ -1,17 +1,41 @@
+# Python bytecode and caches
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# Virtual environments and packaging
 venv/
 .venv/
-.pytest_cache/
+ENV/
 *.egg-info/
+dist/
+build/
 
-# Runtime databases & logs
+# Runtime databases, logs, and local state
 *.db
 *.db-shm
 *.db-wal
-database/*.db
-logs/*.log
+*.sqlite
+*.sqlite3
+*.log
+logs/*
+!logs/.gitkeep
 
-# Local config overrides
+# Local secrets and configuration
 .env
+.env.*
+!.env.example
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json

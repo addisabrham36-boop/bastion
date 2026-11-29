@@ -259,6 +259,47 @@ class RedisIOCRepository:
         except Exception:
             return False
 
+    async def list_iocs(self, limit: int = 100) -> List[Dict[str, Any]]:
+        """Return a bounded snapshot of active IP, domain, and path indicators."""
+        if not self.redis:
+            return []
+        records: List[Dict[str, Any]] = []
+        cursor = 0
+        try:
+            while len(records) < limit:
+                cursor, keys = await asyncio.wait_for(
+                    self.redis.scan(
+                        cursor=cursor,
+                        match="bastion:ioc:v1:*",
+                        count=min(100, limit - len(records)),
+                    ),
+                    timeout=self.default_timeout,
+                )
+                if keys:
+                    values = await asyncio.wait_for(
+                        self.redis.mget(keys),
+                        timeout=self.default_timeout,
+                    )
+                    for raw in values:
+                        if not raw:
+                            continue
+                        try:
+                            records.append(json.loads(raw))
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            logger.warning("Skipping malformed IOC record in Redis")
+                if cursor == 0:
+                    break
+            return sorted(
+                records[:limit],
+                key=lambda item: item.get("created_at", ""),
+                reverse=True,
+            )
+        except Exception as e:
+            self.error_count += 1
+            self.is_degraded = True
+            logger.warning("Failed to list IOC records: %s", e)
+            return []
+
     # -------------------------------------------------------------------------
     # Path Indicators
     # -------------------------------------------------------------------------

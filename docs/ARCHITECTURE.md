@@ -1,5 +1,7 @@
 # Bastion-TIP System Architecture
 
+> **Intended architecture, not a verified as-built diagram.** Some components and flows shown here are incomplete or not connected in the active Compose deployment. See [RELEASE_AUDIT.md](RELEASE_AUDIT.md) before relying on any component-level security claim.
+
 Bastion-TIP is a modular Web Application Firewall (WAF) and Threat Intelligence Platform built in Python 3. It decouples the real-time request proxy path (Data Plane) from the security telemetry and management operations (Control Plane).
 
 ```

@@ -34,7 +34,7 @@ BANNER = """
 ═══════════════════════════════════════════════════════════════════════════════
 """
 
-def run_cmd(command: str, cwd: Path = PROJECT_ROOT, capture: bool = False):
+def run_cmd(command: list[str], cwd: Path = PROJECT_ROOT, capture: bool = False):
     """Execute a shell command.
     Returns (stdout, stderr, returncode). If capture is False the command streams
     its output directly to the console.
@@ -42,7 +42,7 @@ def run_cmd(command: str, cwd: Path = PROJECT_ROOT, capture: bool = False):
     result = subprocess.run(
         command,
         cwd=str(cwd),
-        shell=True,
+        shell=False,
         capture_output=capture,
         text=True,
         env=os.environ,
@@ -52,8 +52,8 @@ def run_cmd(command: str, cwd: Path = PROJECT_ROOT, capture: bool = False):
     return "", "", result.returncode
 
 def docker_compose(*args: str):
-    cmd = f"docker compose -f {COMPOSE_FILE} {' '.join(args)}"
-    return run_cmd(cmd, capture=False)
+    command = ["docker", "compose", "-f", str(COMPOSE_FILE), *args]
+    return run_cmd(command, capture=False)
 
 def wait_for_socket(host: str, port: int, timeout: int = 5) -> bool:
     end = time.time() + timeout
@@ -70,7 +70,7 @@ def wait_for_socket(host: str, port: int, timeout: int = 5) -> bool:
 
 def check_redis() -> str:
     # First check via docker exec
-    out, _, rc = run_cmd(f"docker compose -f {COMPOSE_FILE} exec -T redis redis-cli ping 2>/dev/null", capture=True)
+    out, _, rc = run_cmd(["docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "redis", "redis-cli", "ping"], capture=True)
     if rc == 0 and "PONG" in out:
         return "[OK]"
     # Fallback to direct socket or local cli
@@ -80,21 +80,32 @@ def check_redis() -> str:
 
 def check_opensearch() -> str:
     user = os.environ.get("OPENSEARCH_USERNAME", "admin")
-    pw = os.environ.get("OPENSEARCH_PASSWORD", "Bastion@123")
-    out, _, rc = run_cmd(f"curl -s -k -u '{user}:{pw}' https://127.0.0.1:9200/_cluster/health 2>/dev/null", capture=True)
+    pw = os.environ.get("OPENSEARCH_PASSWORD")
+    if not pw:
+        return "[FAIL]"
+    # The local Compose endpoint uses its generated self-signed certificate.
+    out, _, rc = run_cmd(
+        ["curl", "-s", "-k", "-u", f"{user}:{pw}", "https://127.0.0.1:9200/_cluster/health"],
+        capture=True,
+    )
     return "[OK]" if rc == 0 and ('"status":"green"' in out or '"status":"yellow"' in out) else "[FAIL]"
 
 def check_dashboards() -> str:
     user = os.environ.get("OPENSEARCH_DASHBOARDS_USERNAME", os.environ.get("OPENSEARCH_USERNAME", "admin"))
-    pw = os.environ.get("OPENSEARCH_DASHBOARDS_PASSWORD", os.environ.get("OPENSEARCH_PASSWORD", "Bastion@123"))
-    out, _, rc = run_cmd(f"curl -s -u '{user}:{pw}' http://127.0.0.1:5601/api/status 2>/dev/null", capture=True)
+    pw = os.environ.get("OPENSEARCH_DASHBOARDS_PASSWORD") or os.environ.get("OPENSEARCH_PASSWORD")
+    if not pw:
+        return "[FAIL]"
+    out, _, rc = run_cmd(
+        ["curl", "-s", "-u", f"{user}:{pw}", "http://127.0.0.1:5601/api/status"],
+        capture=True,
+    )
     return "[OK]" if rc == 0 and ('"state":"green"' in out or '"status":"green"' in out) else "[FAIL]"
 
 def check_telemetry() -> str:
-    out, _, rc = run_cmd(f"docker compose -f {COMPOSE_FILE} ps telemetry --format json 2>/dev/null", capture=True)
+    out, _, rc = run_cmd(["docker", "compose", "-f", str(COMPOSE_FILE), "ps", "telemetry", "--format", "json"], capture=True)
     if rc == 0 and ("running" in out.lower() or "telemetry" in out.lower()):
         return "[OK]"
-    out, _, _ = run_cmd("docker ps --filter 'name=telemetry' --format '{{.Names}}'", capture=True)
+    out, _, _ = run_cmd(["docker", "ps", "--filter", "name=telemetry", "--format", "{{.Names}}"], capture=True)
     return "[OK]" if out else "[FAIL]"
 
 def check_proxy() -> str:
@@ -108,9 +119,11 @@ def check_lab() -> str:
 
 def get_last_event_time() -> str:
     user = os.environ.get("OPENSEARCH_USERNAME", "admin")
-    pw = os.environ.get("OPENSEARCH_PASSWORD", "Bastion@123")
-    cmd = f"curl -s -k -u '{user}:{pw}' 'https://127.0.0.1:9200/bastion-events-v1-*/_search?size=1&sort=@timestamp:desc' 2>/dev/null"
-    out, _, rc = run_cmd(cmd, capture=True)
+    pw = os.environ.get("OPENSEARCH_PASSWORD")
+    if not pw:
+        return "No events yet"
+    url = "https://127.0.0.1:9200/bastion-events-v1-*/_search?size=1&sort=@timestamp:desc"
+    out, _, rc = run_cmd(["curl", "-s", "-k", "-u", f"{user}:{pw}", url], capture=True)
     if rc == 0 and '"hits"' in out:
         try:
             import json
@@ -163,8 +176,7 @@ def print_status():
 
 def start_lab():
     print("Starting vulnerable banking lab on port 5000...")
-    cmd = f"docker compose -f {COMPOSE_FILE} --profile lab up -d demo-upstream"
-    run_cmd(cmd, capture=False)
+    run_cmd(["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "lab", "up", "-d", "demo-upstream"], capture=False)
     if wait_for_socket("127.0.0.1", 5000, timeout=15):
         print("Vulnerable banking lab started successfully at http://127.0.0.1:5000")
     else:
@@ -172,8 +184,7 @@ def start_lab():
 
 def stop_lab():
     print("Stopping vulnerable banking lab...")
-    cmd = f"docker compose -f {COMPOSE_FILE} stop demo-upstream"
-    run_cmd(cmd, capture=False)
+    run_cmd(["docker", "compose", "-f", str(COMPOSE_FILE), "stop", "demo-upstream"], capture=False)
     print("Vulnerable banking lab stopped.")
 
 def status_lab():

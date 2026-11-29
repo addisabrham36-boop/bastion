@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 import asyncio
 import gzip
 import logging
+import json
+from html import escape as html_escape
 import os
 import time
 from typing import Optional, Tuple
@@ -175,6 +177,10 @@ def resolve_upstream_and_mode(host: str) -> Tuple[str, bool]:
 def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip: str, path: str) -> Response:
     """Return high-impact WAF intercept HTML page for browsers, or JSON for API clients."""
     if "text/html" in accept_header:
+        safe_rule_id = html_escape(str(rule_id), quote=True)
+        safe_reason = html_escape(str(reason), quote=True)
+        safe_client_ip = html_escape(str(client_ip), quote=True)
+        safe_path = html_escape(str(path), quote=True)
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -270,19 +276,19 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
         <div class="details-box">
             <div class="detail-row">
                 <span class="detail-label">Triggered Rule ID:</span>
-                <span class="detail-value" style="color: #f87171;">{rule_id}</span>
+                <span class="detail-value" style="color: #f87171;">{safe_rule_id}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Detection Reason:</span>
-                <span class="detail-value">{reason}</span>
+                <span class="detail-value">{safe_reason}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Client IP Address:</span>
-                <span class="detail-value">{client_ip}</span>
+                <span class="detail-value">{safe_client_ip}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Target URI:</span>
-                <span class="detail-value">{path}</span>
+                <span class="detail-value">{safe_path}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">WAF Action:</span>
@@ -299,7 +305,12 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
         return HTMLResponse(content=html, status_code=403)
 
     return Response(
-        content=f'{{"blocked": true, "rule": "{rule_id}", "reason": "{reason}", "status": 403}}',
+        content=json.dumps({
+            "blocked": True,
+            "rule": rule_id,
+            "reason": reason,
+            "status": 403,
+        }),
         status_code=403,
         media_type="application/json",
     )
@@ -307,11 +318,12 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
 
 def _make_502_response(accept_header: str, upstream_url: str, host_header: str = "") -> Response:
     """Return friendly HTML page for browser navigation, or JSON for API clients."""
-    target_display = upstream_url if upstream_url else "(No upstream configured)"
+    target_display = html_escape(str(upstream_url), quote=True) if upstream_url else "(No upstream configured)"
+    safe_host_header = html_escape(str(host_header), quote=True)
     description = (
         f"The Bastion WAF Reverse Proxy is actively protecting Port <strong>8080</strong>, but the backend server (<code>{target_display}</code>) is currently offline or unreachable."
         if upstream_url
-        else f"The Bastion WAF Reverse Proxy received a request for <code>{host_header or 'this domain'}</code>, but no upstream backend server has been mapped to it yet."
+        else f"The Bastion WAF Reverse Proxy received a request for <code>{safe_host_header or 'this domain'}</code>, but no upstream backend server has been mapped to it yet."
     )
 
     if "text/html" in accept_header:
@@ -382,7 +394,10 @@ def _make_502_response(accept_header: str, upstream_url: str, host_header: str =
 </html>"""
         return HTMLResponse(content=html, status_code=502)
     return Response(
-        content='{"error": "502 Bad Gateway", "message": "Upstream target server is unreachable or unconfigured. Open dashboard at http://127.0.0.1:8000"}',
+        content=json.dumps({
+            "error": "502 Bad Gateway",
+            "message": "Upstream target server is unreachable or unconfigured.",
+        }),
         status_code=502,
         media_type="application/json",
     )
@@ -392,6 +407,8 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
     """Return high-impact rate limit HTML page for browsers or JSON for API clients."""
     headers = {"Retry-After": str(retry_after)}
     if "text/html" in accept_header:
+        safe_client_ip = html_escape(str(client_ip), quote=True)
+        safe_path = html_escape(str(path), quote=True)
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -465,11 +482,11 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
         <div class="details-box">
             <div class="detail-row">
                 <span class="detail-label">Client IP:</span>
-                <span class="detail-value">{client_ip}</span>
+                <span class="detail-value">{safe_client_ip}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Target URI:</span>
-                <span class="detail-value">{path}</span>
+                <span class="detail-value">{safe_path}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Retry After:</span>
@@ -489,16 +506,90 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
     )
 
 
+def _effective_body_limit(global_limit: int, site_config: Optional[SiteConfig]) -> int:
+    """Use the stricter of the global and per-site request body limits."""
+    if site_config is None:
+        return global_limit
+    return min(global_limit, site_config.max_body_bytes)
+
+
+def _effective_path_limit(global_limit: int, site_config: Optional[SiteConfig]) -> int:
+    """Use the stricter of the global and per-site request-target limits."""
+    if site_config is None:
+        return global_limit
+    return min(global_limit, site_config.max_path_bytes)
+
+
+def _request_header_size(raw_headers: list[tuple[bytes, bytes]]) -> int:
+    """Approximate HTTP header bytes, including separators."""
+    return sum(len(name) + len(value) + 4 for name, value in raw_headers)
+
+
+async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes]:
+    """Read a request body without buffering more than the configured limit."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header") from exc
+        if declared_length < 0:
+            raise ValueError("Invalid Content-Length header")
+        if declared_length > max_bytes:
+            return None
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            return None
+        body.extend(chunk)
+    return bytes(body)
+
+
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 async def waf_proxy(request: Request, path: str):
     start_time = time.perf_counter()
-    body = await request.body()
-    query_string = request.url.query
+    settings = get_settings()
     headers = dict(request.headers)
-    peer_ip = request.client.host if request.client else "127.0.0.1"
-    trusted_cidrs = get_settings().trusted_proxies_list
-    client_ip, ip_source = resolve_client_ip(peer_ip, headers, trusted_cidrs)
     host_header = request.headers.get("host", "127.0.0.1:8080")
+    site_cfg = site_repo.resolve_site(host_header)
+
+    raw_target = request.scope.get("raw_path", request.url.path.encode("utf-8"))
+    raw_query = request.scope.get("query_string", b"")
+    if raw_query:
+        raw_target += b"?" + raw_query
+    path_limit = _effective_path_limit(settings.bastion_max_path_bytes, site_cfg)
+    if len(raw_target) > path_limit:
+        return JSONResponse(
+            status_code=414,
+            content={"error": "URI Too Long", "message": "Request target exceeds the configured limit."},
+        )
+
+    header_size = _request_header_size(request.scope.get("headers", []))
+    if header_size > settings.bastion_max_header_bytes:
+        return JSONResponse(
+            status_code=431,
+            content={"error": "Request Header Fields Too Large", "message": "Request headers exceed the configured limit."},
+        )
+
+    body_limit = _effective_body_limit(settings.bastion_max_body_bytes, site_cfg)
+    try:
+        body = await _read_bounded_body(request, body_limit)
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Bad Request", "message": "Invalid Content-Length header."},
+        )
+    if body is None:
+        return JSONResponse(
+            status_code=413,
+            content={"error": "Payload Too Large", "message": "Request body exceeds the configured site limit."},
+        )
+
+    query_string = request.url.query
+    peer_ip = request.client.host if request.client else "127.0.0.1"
+    trusted_cidrs = settings.trusted_proxies_list
+    client_ip, ip_source = resolve_client_ip(peer_ip, headers, trusted_cidrs)
     accept_header = headers.get("accept", "")
 
     target_path = "/" + path if not path.startswith("/") else path
@@ -514,8 +605,7 @@ async def waf_proxy(request: Request, path: str):
         client_ip=client_ip,
     )
 
-    # 2. Resolve SiteConfig and mode
-    site_cfg = site_repo.resolve_site(host_header)
+    # 2. Apply persisted site mode to the already-resolved site policy.
     mode_str = "prevention" if defense_active else "detection"
     if site_cfg:
         site_config = site_cfg.model_copy(update={"mode": mode_str})

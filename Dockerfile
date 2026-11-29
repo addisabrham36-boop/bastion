@@ -32,12 +32,12 @@ USER bastion
 
 # Expose ports
 #   8080 — WAF Reverse Proxy
-#   8000 — Management Dashboard + API
-EXPOSE 8080 8000
+#   9000 — Gateway and Control API
+EXPOSE 8080 9000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/stats')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:9000/health/ready')" || exit 1
 
-# Default: start both proxy and dashboard
-CMD ["python", "main.py"]
+# Default: start the WAF proxy and Control API
+CMD ["python", "-m", "bastion.server"]

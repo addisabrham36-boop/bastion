@@ -13,6 +13,7 @@ from httpx import AsyncClient, ASGITransport
 from fastapi import FastAPI
 import redis.asyncio as aioredis
 
+from bastion.api.routes import control
 from bastion.api.routes.control import router as control_router
 from bastion.proxy.router import SiteConfig, SiteRepository
 from database.db import clear_logs, log_event, init_db
@@ -22,8 +23,14 @@ from database.db import clear_logs, log_event, init_db
 def clean_database():
     init_db()
     clear_logs()
+    control.ACTIVE_SESSIONS.clear()
+    control.ACTIVE_SESSIONS["test-viewer-token"] = {
+        "role": "viewer",
+        "expires_at": 4_102_444_800,
+    }
     yield
     clear_logs()
+    control.ACTIVE_SESSIONS.clear()
 
 
 @pytest.mark.asyncio
@@ -34,7 +41,7 @@ async def test_control_overview_metrics_truthful_counts():
 
     # 1. Initially empty
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        resp = await client.get("/api/v1/overview", headers={"Authorization": "Bearer dev-viewer-token"})
+        resp = await client.get("/api/v1/overview", headers={"Authorization": "Bearer test-viewer-token"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["total_requests"] == 0
@@ -90,7 +97,7 @@ async def test_control_overview_metrics_truthful_counts():
             duration_ms=0.9,
         )
 
-        resp2 = await client.get("/api/v1/overview", headers={"Authorization": "Bearer dev-viewer-token"})
+        resp2 = await client.get("/api/v1/overview", headers={"Authorization": "Bearer test-viewer-token"})
         assert resp2.status_code == 200
         data2 = resp2.json()
         assert data2["total_requests"] == 4

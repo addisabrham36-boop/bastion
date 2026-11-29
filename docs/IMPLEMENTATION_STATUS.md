@@ -1,5 +1,7 @@
 # Bastion-TIP Implementation Status
 
+> **Historical snapshot, not a current verification.** The test totals and completed-milestone claims below describe an earlier build and have not been re-run against the current branch. For the current implementation state, use [RELEASE_AUDIT.md](RELEASE_AUDIT.md).
+
 **Last Updated:** 2026-10-17  
 **Operating Environment:** Arch Linux (`Python 3.14.7` system interpreter, project virtual environments in `venv` and `.venv`)  
 **Specification Reference:** `Bastion_TIP_Antigravity_Master_Spec.md`

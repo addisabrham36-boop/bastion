@@ -28,9 +28,9 @@ class Settings(BaseSettings):
     bastion_default_mode: str = Field(default="detection", alias="BASTION_DEFAULT_MODE")  # "detection" | "prevention"
 
     # Preflight Request Limits (bytes & seconds)
-    bastion_max_body_bytes: int = Field(default=1_048_576, alias="BASTION_MAX_BODY_BYTES")      # 1 MB
-    bastion_max_path_bytes: int = Field(default=8_192, alias="BASTION_MAX_PATH_BYTES")          # 8 KB
-    bastion_max_header_bytes: int = Field(default=32_768, alias="BASTION_MAX_HEADER_BYTES")     # 32 KB
+    bastion_max_body_bytes: int = Field(default=1_048_576, ge=1, le=104_857_600, alias="BASTION_MAX_BODY_BYTES")      # 1 MB
+    bastion_max_path_bytes: int = Field(default=8_192, ge=1, le=65_536, alias="BASTION_MAX_PATH_BYTES")          # 8 KB
+    bastion_max_header_bytes: int = Field(default=32_768, ge=1, le=262_144, alias="BASTION_MAX_HEADER_BYTES")     # 32 KB
     bastion_upstream_timeout_seconds: float = Field(default=15.0, alias="BASTION_UPSTREAM_TIMEOUT_SECONDS")
 
     # Proxy Trust Boundaries
@@ -50,8 +50,14 @@ class Settings(BaseSettings):
     opensearch_verify_tls: bool = Field(default=False, alias="OPENSEARCH_VERIFY_TLS")
 
     # Auth & Administration
-    bastion_session_secret: str = Field(default="insecure-dev-secret-change-in-production", alias="BASTION_SESSION_SECRET")
-    bastion_admin_networks: str = Field(default="127.0.0.1/32,::1/128", alias="BASTION_ADMIN_NETWORKS")
+    bastion_admin_username: str = Field(default="admin", alias="BASTION_ADMIN_USERNAME")
+    bastion_admin_password_hash: Optional[str] = Field(default=None, alias="BASTION_ADMIN_PASSWORD_HASH")
+    bastion_viewer_username: Optional[str] = Field(default=None, alias="BASTION_VIEWER_USERNAME")
+    bastion_viewer_password_hash: Optional[str] = Field(default=None, alias="BASTION_VIEWER_PASSWORD_HASH")
+    bastion_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400, alias="BASTION_SESSION_TTL_SECONDS")
+    bastion_session_secret: Optional[str] = Field(default=None, alias="BASTION_SESSION_SECRET")
+    bastion_admin_networks: str = Field(default="", alias="BASTION_ADMIN_NETWORKS")
+    bastion_cors_origins: str = Field(default="", alias="BASTION_CORS_ORIGINS")
 
     @field_validator("bastion_default_mode")
     @classmethod
@@ -68,6 +74,10 @@ class Settings(BaseSettings):
     @property
     def admin_networks_list(self) -> List[str]:
         return [cidr.strip() for cidr in self.bastion_admin_networks.split(",") if cidr.strip()]
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [origin.strip() for origin in self.bastion_cors_origins.split(",") if origin.strip()]
 
 
 _settings_instance: Optional[Settings] = None
