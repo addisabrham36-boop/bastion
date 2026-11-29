@@ -73,6 +73,8 @@ async def test_login_requires_configured_password(monkeypatch):
         lambda: SimpleNamespace(
             bastion_admin_username="admin",
             bastion_admin_password_hash=None,
+            bastion_viewer_username=None,
+            bastion_viewer_password_hash=None,
             bastion_session_ttl_seconds=3600,
         ),
     )
@@ -91,12 +93,15 @@ async def test_login_requires_configured_password(monkeypatch):
 async def test_login_uses_configured_password_hash(monkeypatch):
     control.ACTIVE_SESSIONS.clear()
     password_hash = hash_password("correct horse battery staple")
+    viewer_hash = hash_password("read only password")
     monkeypatch.setattr(
         control,
         "get_settings",
         lambda: SimpleNamespace(
             bastion_admin_username="operator",
             bastion_admin_password_hash=password_hash,
+            bastion_viewer_username="auditor",
+            bastion_viewer_password_hash=viewer_hash,
             bastion_session_ttl_seconds=3600,
         ),
     )
@@ -111,8 +116,14 @@ async def test_login_uses_configured_password_hash(monkeypatch):
             "/api/v1/auth/login",
             json={"username": "operator", "password": "correct horse battery staple"},
         )
+        viewer = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "auditor", "password": "read only password"},
+        )
     assert bad.status_code == 401
     assert good.status_code == 200
+    assert viewer.status_code == 200
+    assert viewer.json()["role"] == "viewer"
     token = good.json()["token"]
     assert token in control.ACTIVE_SESSIONS
     assert control.ACTIVE_SESSIONS[token]["role"] == "admin"
