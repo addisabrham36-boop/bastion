@@ -395,14 +395,20 @@ async def delete_control_ioc(
     user=Depends(require_role("admin")),
 ):
     repository = _require_ioc_repository(request)
-    if ioc_type == "ip":
-        removed = await repository.remove_ip_ioc(indicator)
-    elif ioc_type == "domain":
-        removed = await repository.remove_domain_ioc(indicator)
-    elif ioc_type == "path":
-        removed = await repository.remove_path_ioc(indicator)
-    else:
-        raise HTTPException(status_code=400, detail="IOC type must be ip, domain, or path")
+    try:
+        if ioc_type == "ip":
+            repository.canonicalize_ip(indicator)
+            removed = await repository.remove_ip_ioc(indicator)
+        elif ioc_type == "domain":
+            repository.canonicalize_domain(indicator)
+            removed = await repository.remove_domain_ioc(indicator)
+        elif ioc_type == "path":
+            repository.canonicalize_path(indicator)
+            removed = await repository.remove_path_ioc(indicator)
+        else:
+            raise HTTPException(status_code=400, detail="IOC type must be ip, domain, or path")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if not removed:
         raise HTTPException(status_code=404, detail="Indicator not found")
