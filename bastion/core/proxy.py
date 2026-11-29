@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 import asyncio
 import gzip
 import logging
+import json
+from html import escape as html_escape
 import os
 import time
 from typing import Optional, Tuple
@@ -175,6 +177,10 @@ def resolve_upstream_and_mode(host: str) -> Tuple[str, bool]:
 def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip: str, path: str) -> Response:
     """Return high-impact WAF intercept HTML page for browsers, or JSON for API clients."""
     if "text/html" in accept_header:
+        safe_rule_id = html_escape(str(rule_id), quote=True)
+        safe_reason = html_escape(str(reason), quote=True)
+        safe_client_ip = html_escape(str(client_ip), quote=True)
+        safe_path = html_escape(str(path), quote=True)
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -270,19 +276,19 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
         <div class="details-box">
             <div class="detail-row">
                 <span class="detail-label">Triggered Rule ID:</span>
-                <span class="detail-value" style="color: #f87171;">{rule_id}</span>
+                <span class="detail-value" style="color: #f87171;">{safe_rule_id}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Detection Reason:</span>
-                <span class="detail-value">{reason}</span>
+                <span class="detail-value">{safe_reason}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Client IP Address:</span>
-                <span class="detail-value">{client_ip}</span>
+                <span class="detail-value">{safe_client_ip}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Target URI:</span>
-                <span class="detail-value">{path}</span>
+                <span class="detail-value">{safe_path}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">WAF Action:</span>
@@ -299,7 +305,7 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
         return HTMLResponse(content=html, status_code=403)
 
     return Response(
-        content=f'{{"blocked": true, "rule": "{rule_id}", "reason": "{reason}", "status": 403}}',
+        content=f'{{"blocked": true, "rule": "{safe_rule_id}", "reason": "{safe_reason}", "status": 403}}',
         status_code=403,
         media_type="application/json",
     )
@@ -307,11 +313,12 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
 
 def _make_502_response(accept_header: str, upstream_url: str, host_header: str = "") -> Response:
     """Return friendly HTML page for browser navigation, or JSON for API clients."""
-    target_display = upstream_url if upstream_url else "(No upstream configured)"
+    target_display = html_escape(str(upstream_url), quote=True) if upstream_url else "(No upstream configured)"
+    safe_host_header = html_escape(str(host_header), quote=True)
     description = (
         f"The Bastion WAF Reverse Proxy is actively protecting Port <strong>8080</strong>, but the backend server (<code>{target_display}</code>) is currently offline or unreachable."
         if upstream_url
-        else f"The Bastion WAF Reverse Proxy received a request for <code>{host_header or 'this domain'}</code>, but no upstream backend server has been mapped to it yet."
+        else f"The Bastion WAF Reverse Proxy received a request for <code>{safe_host_header or 'this domain'}</code>, but no upstream backend server has been mapped to it yet."
     )
 
     if "text/html" in accept_header:
@@ -382,7 +389,10 @@ def _make_502_response(accept_header: str, upstream_url: str, host_header: str =
 </html>"""
         return HTMLResponse(content=html, status_code=502)
     return Response(
-        content='{"error": "502 Bad Gateway", "message": "Upstream target server is unreachable or unconfigured. Open dashboard at http://127.0.0.1:8000"}',
+        content=json.dumps({
+            "error": "502 Bad Gateway",
+            "message": "Upstream target server is unreachable or unconfigured.",
+        }),
         status_code=502,
         media_type="application/json",
     )
@@ -392,6 +402,8 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
     """Return high-impact rate limit HTML page for browsers or JSON for API clients."""
     headers = {"Retry-After": str(retry_after)}
     if "text/html" in accept_header:
+        safe_client_ip = html_escape(str(client_ip), quote=True)
+        safe_path = html_escape(str(path), quote=True)
         html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -465,11 +477,11 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
         <div class="details-box">
             <div class="detail-row">
                 <span class="detail-label">Client IP:</span>
-                <span class="detail-value">{client_ip}</span>
+                <span class="detail-value">{safe_client_ip}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Target URI:</span>
-                <span class="detail-value">{path}</span>
+                <span class="detail-value">{safe_path}</span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Retry After:</span>
