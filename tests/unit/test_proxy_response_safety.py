@@ -5,10 +5,13 @@ import json
 import pytest
 from starlette.requests import Request
 
+from bastion.proxy.router import SiteConfig
+
 from bastion.core.proxy import (
     _make_403_response,
     _make_429_response,
     _make_502_response,
+    _effective_body_limit,
     _read_bounded_body,
 )
 
@@ -119,3 +122,16 @@ def test_rate_limit_page_escapes_path():
     body = response.body.decode()
     assert "<script>" not in body
     assert "&lt;script&gt;" in body
+
+
+
+def test_effective_body_limit_uses_stricter_global_or_site_limit():
+    site = SiteConfig(
+        id="small-upload",
+        hostnames=["upload.example.test"],
+        upstream_origin="http://upstream:5000",
+        max_body_bytes=512,
+    )
+    assert _effective_body_limit(1024, site) == 512
+    assert _effective_body_limit(256, site) == 256
+    assert _effective_body_limit(1024, None) == 1024

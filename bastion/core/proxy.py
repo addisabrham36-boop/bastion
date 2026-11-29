@@ -506,6 +506,13 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
     )
 
 
+def _effective_body_limit(global_limit: int, site_config: Optional[SiteConfig]) -> int:
+    """Use the stricter of the global and per-site request body limits."""
+    if site_config is None:
+        return global_limit
+    return min(global_limit, site_config.max_body_bytes)
+
+
 async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes]:
     """Read a request body without buffering more than the configured limit."""
     content_length = request.headers.get("content-length")
@@ -531,8 +538,12 @@ async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes
 async def waf_proxy(request: Request, path: str):
     start_time = time.perf_counter()
     settings = get_settings()
+    headers = dict(request.headers)
+    host_header = request.headers.get("host", "127.0.0.1:8080")
+    site_cfg = site_repo.resolve_site(host_header)
+    body_limit = _effective_body_limit(settings.bastion_max_body_bytes, site_cfg)
     try:
-        body = await _read_bounded_body(request, settings.bastion_max_body_bytes)
+        body = await _read_bounded_body(request, body_limit)
     except ValueError:
         return JSONResponse(
             status_code=400,
@@ -541,15 +552,13 @@ async def waf_proxy(request: Request, path: str):
     if body is None:
         return JSONResponse(
             status_code=413,
-            content={"error": "Payload Too Large", "message": "Request body exceeds the configured limit."},
+            content={"error": "Payload Too Large", "message": "Request body exceeds the configured site limit."},
         )
 
     query_string = request.url.query
-    headers = dict(request.headers)
     peer_ip = request.client.host if request.client else "127.0.0.1"
     trusted_cidrs = settings.trusted_proxies_list
     client_ip, ip_source = resolve_client_ip(peer_ip, headers, trusted_cidrs)
-    host_header = request.headers.get("host", "127.0.0.1:8080")
     accept_header = headers.get("accept", "")
 
     target_path = "/" + path if not path.startswith("/") else path
@@ -565,8 +574,7 @@ async def waf_proxy(request: Request, path: str):
         client_ip=client_ip,
     )
 
-    # 2. Resolve SiteConfig and mode
-    site_cfg = site_repo.resolve_site(host_header)
+    # 2. Apply persisted site mode to the already-resolved site policy.
     mode_str = "prevention" if defense_active else "detection"
     if site_cfg:
         site_config = site_cfg.model_copy(update={"mode": mode_str})
