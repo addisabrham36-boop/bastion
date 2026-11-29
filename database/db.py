@@ -107,7 +107,6 @@ def init_db():
         # profile is enabled. The host aliases match bastion/config/sites.yaml.
         lab_sites = [
             ("app.example.test", "http://demo-upstream:5000", "Active", 0),
-            ("testserver", "http://demo-upstream:5000", "Active", 0),
         ]
         for domain, upstream, ssl_status, defense_mode in lab_sites:
             conn.execute(
