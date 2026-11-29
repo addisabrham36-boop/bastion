@@ -36,5 +36,10 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q bastion api database vulnerable_target tests main.py cve_cli.py generate_cve_db.py
 
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
       - name: Run test suite
         run: pytest tests/ -q

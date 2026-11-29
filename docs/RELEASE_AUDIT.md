@@ -15,6 +15,10 @@
 - Corrected Bearer scheme parsing and a Redis consumer-group name comparison.
 - Added bounded streaming reads for proxy request bodies instead of unconditionally buffering the entire body.
 - Escaped untrusted values in HTML block/error pages and used JSON serialization for the 403/502 JSON responses.
+- Added persistent site-mode changes backed by SQLite and exposed authenticated rule-list/rule-toggle endpoints.
+- Added the `app.example.test` to `demo-upstream:5000` lab mapping, with a unit test for the routing configuration.
+- Reworked launcher subprocess calls to use argument arrays, removed fallback OpenSearch credentials, and aligned Docker image ports/command/health check.
+- Corrected Compose environment defaults and disabled the misleading telemetry health check until a real worker heartbeat exists.
 - Added regression tests for the new body-limit and response-rendering behavior, and updated session-related tests.
 
 ## Verified release blockers
@@ -22,17 +26,16 @@
 | Area | Finding | Required work |
 |---|---|---|
 | Site routing | The live proxy resolves upstream destinations and enforcement mode from SQLite, while thresholds and other site policy come from YAML. There are two sources of truth. | Consolidate site configuration and runtime state behind one repository/service. |
-| Vulnerable lab | The YAML contains a `demo-site` entry, but SQLite seeds only the portfolio aliases. The live proxy routes through SQLite, so starting the lab profile does not prove that traffic on port 8080 reaches the vulnerable app. | Add explicit, tested lab routing and verify the complete WAF-to-lab request path. |
-| Site mode control | `POST /api/v1/sites/{site_id}/mode` currently records an in-memory audit entry and returns success without changing the site's effective persisted mode. | Implement persistent mutation, validate the site ID, and verify the proxy observes the change. |
-| Rule management | The Control API imports a rule-toggle schema but does not expose a complete authenticated rule-management endpoint set. | Implement list/toggle/bulk-toggle operations with validation, persistence, and tests. |
+| Vulnerable lab | `app.example.test` now maps to `demo-upstream:5000` and has a unit test, but no Docker Compose lab-profile run has verified the full container-to-container path. | Run an integration test with the lab profile and verify a request through port 8080 reaches the vulnerable app. |
+| Rule management | Authenticated rule listing and single-rule toggling now persist to SQLite. Category/bulk controls and dashboard integration are not implemented. | Add category/bulk operations if needed and connect them to a secured dashboard. |
 | Threat intelligence management | The Control API imports an IOC request schema but does not expose the promised authenticated IOC management endpoints. | Implement validated add/list/remove/import operations and persistence tests. |
 | Dashboard | `dashboard/index.html` and `api/server.py` are legacy components. The old API includes unauthenticated state-changing endpoints and wildcard credentialed CORS. The active Compose stack does not run it. | Replace or secure the old API, implement CSRF/CORS policy, and integrate the dashboard with the authenticated Control API. |
 | Sessions | Control API sessions are process-local and disappear on restart. There is no logout/revocation endpoint or persistent session store. | Decide the deployment session model, add revocation, and document multi-worker behavior. |
 | Body policy | Streaming now enforces the global `BASTION_MAX_BODY_BYTES` limit. Per-site `max_body_bytes` still needs to be enforced consistently. | Apply the effective minimum of global and site limits and test boundary cases. |
-| Compose configuration | The example environment used host-loopback service URLs for containers and omitted the required initial OpenSearch admin password. | Keep container-to-container URLs on Compose service DNS and provide every required variable in the template. |
+| Compose runtime | The environment template now uses Compose service DNS and includes the required OpenSearch bootstrap variables. The workflow validates Compose syntax, but it does not start the services. | Run the full stack and lab profile, then verify health, proxy routing, Redis streams, and OpenSearch indexing. |
 | Health checks | The telemetry health check only checks that PID 1 exists; that does not establish Redis consumption or successful OpenSearch indexing. | Add a real worker heartbeat/readiness signal. |
 | Docker image | The Dockerfile's old exposed/health-check port and default command do not match the current gateway process. | Align image metadata, command and health checks with the Compose service. |
-| Launcher | `main.py` contains shell-based command construction and known fallback OpenSearch credentials/TLS bypass behavior. | Replace shell strings with argument arrays, remove credential fallbacks, and verify TLS behavior. |
+| Launcher TLS | The launcher no longer uses shell command strings or a fallback OpenSearch password. Its local loopback health check still uses curl's self-signed-certificate bypass. | Keep that exception restricted to the loopback development endpoint; use CA verification for any non-local deployment. |
 | Documentation | Historical test totals and port references are inconsistent across older documents. | Re-run the suite and update documentation only from observed results. |
 
 ## CVE catalog audit

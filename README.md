@@ -75,7 +75,7 @@ docker compose --profile lab up -d demo-upstream
 docker compose stop demo-upstream
 ```
 
-It is intentionally unsafe and must remain isolated. **The current WAF-to-lab site-routing integration is not complete**, so do not assume that starting the lab automatically means requests sent through port 8080 are being forwarded to it. See the release audit.
+It is intentionally unsafe and must remain isolated. The `app.example.test` host is mapped to `demo-upstream:5000` and covered by a unit test. The full Docker runtime path has not yet been exercised, so verify it with the lab profile before relying on it.
 
 ## Control API authentication
 
