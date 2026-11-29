@@ -4,6 +4,7 @@ Implements token/session authorization, stats overview, events, site mode contro
 rules management, and IOC endpoints.
 """
 
+import ipaddress
 import logging
 import time
 from typing import List, Optional
@@ -40,8 +41,26 @@ ACTIVE_SESSIONS: dict[str, dict[str, object]] = {}
 AUDIT_LOG = []
 
 
+def _enforce_admin_network(request: Request) -> None:
+    allowed_networks = get_settings().admin_networks_list
+    if not allowed_networks:
+        return
+
+    peer = request.client.host if request.client else ""
+    try:
+        client_ip = ipaddress.ip_address(peer)
+        if any(client_ip in ipaddress.ip_network(cidr, strict=False) for cidr in allowed_networks):
+            return
+    except ValueError:
+        pass
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Administrative access is not permitted from this network",
+    )
+
+
 def require_role(required_role: str):
-    def dependency(authorization: Optional[str] = Header(None)):
+    def dependency(request: Request, authorization: Optional[str] = Header(None)):
         if not authorization:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -62,6 +81,8 @@ def require_role(required_role: str):
                 detail="Invalid or expired session token",
             )
         role = str(session.get("role", ""))
+        if required_role == "admin":
+            _enforce_admin_network(request)
         if required_role == "admin" and role != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -72,7 +93,7 @@ def require_role(required_role: str):
 
 
 @router.post("/auth/login", response_model=LoginResponse)
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
     settings = get_settings()
     configured_username = settings.bastion_admin_username
     admin_hash = settings.bastion_admin_password_hash
@@ -87,6 +108,8 @@ async def login(req: LoginRequest):
 
     role = None
     authenticated_username = None
+    if admin_hash and req.username == configured_username:
+        _enforce_admin_network(request)
     if admin_hash and req.username == configured_username and verify_password(req.password, admin_hash):
         role = "admin"
         authenticated_username = configured_username

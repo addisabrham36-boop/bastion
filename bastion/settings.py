@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     bastion_viewer_password_hash: Optional[str] = Field(default=None, alias="BASTION_VIEWER_PASSWORD_HASH")
     bastion_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400, alias="BASTION_SESSION_TTL_SECONDS")
     bastion_session_secret: Optional[str] = Field(default=None, alias="BASTION_SESSION_SECRET")
-    bastion_admin_networks: str = Field(default="127.0.0.1/32,::1/128", alias="BASTION_ADMIN_NETWORKS")
+    bastion_admin_networks: str = Field(default="", alias="BASTION_ADMIN_NETWORKS")
     bastion_cors_origins: str = Field(default="", alias="BASTION_CORS_ORIGINS")
 
     @field_validator("bastion_default_mode")

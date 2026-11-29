@@ -214,3 +214,28 @@ async def test_expired_session_is_rejected():
         )
     assert response.status_code == 401
     assert "expired-token" not in control.ACTIVE_SESSIONS
+
+
+@pytest.mark.asyncio
+async def test_admin_network_allowlist_blocks_untrusted_peer(monkeypatch):
+    from types import SimpleNamespace
+
+    control.ACTIVE_SESSIONS.clear()
+    control.ACTIVE_SESSIONS["network-admin"] = {
+        "role": "admin",
+        "expires_at": 4_102_444_800,
+    }
+    monkeypatch.setattr(
+        control,
+        "get_settings",
+        lambda: SimpleNamespace(admin_networks_list=["192.0.2.0/24"]),
+    )
+    app = FastAPI()
+    app.include_router(control_router)
+    transport = ASGITransport(app=app, client=("198.51.100.20", 54321))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/audit",
+            headers={"Authorization": "Bearer network-admin"},
+        )
+    assert response.status_code == 403
