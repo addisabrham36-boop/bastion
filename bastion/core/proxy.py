@@ -513,6 +513,18 @@ def _effective_body_limit(global_limit: int, site_config: Optional[SiteConfig]) 
     return min(global_limit, site_config.max_body_bytes)
 
 
+def _effective_path_limit(global_limit: int, site_config: Optional[SiteConfig]) -> int:
+    """Use the stricter of the global and per-site request-target limits."""
+    if site_config is None:
+        return global_limit
+    return min(global_limit, site_config.max_path_bytes)
+
+
+def _request_header_size(raw_headers: list[tuple[bytes, bytes]]) -> int:
+    """Approximate HTTP header bytes, including separators."""
+    return sum(len(name) + len(value) + 4 for name, value in raw_headers)
+
+
 async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes]:
     """Read a request body without buffering more than the configured limit."""
     content_length = request.headers.get("content-length")
@@ -541,6 +553,25 @@ async def waf_proxy(request: Request, path: str):
     headers = dict(request.headers)
     host_header = request.headers.get("host", "127.0.0.1:8080")
     site_cfg = site_repo.resolve_site(host_header)
+
+    raw_target = request.scope.get("raw_path", request.url.path.encode("utf-8"))
+    raw_query = request.scope.get("query_string", b"")
+    if raw_query:
+        raw_target += b"?" + raw_query
+    path_limit = _effective_path_limit(settings.bastion_max_path_bytes, site_cfg)
+    if len(raw_target) > path_limit:
+        return JSONResponse(
+            status_code=414,
+            content={"error": "URI Too Long", "message": "Request target exceeds the configured limit."},
+        )
+
+    header_size = _request_header_size(request.scope.get("headers", []))
+    if header_size > settings.bastion_max_header_bytes:
+        return JSONResponse(
+            status_code=431,
+            content={"error": "Request Header Fields Too Large", "message": "Request headers exceed the configured limit."},
+        )
+
     body_limit = _effective_body_limit(settings.bastion_max_body_bytes, site_cfg)
     try:
         body = await _read_bounded_body(request, body_limit)

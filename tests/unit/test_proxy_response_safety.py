@@ -12,6 +12,8 @@ from bastion.core.proxy import (
     _make_429_response,
     _make_502_response,
     _effective_body_limit,
+    _effective_path_limit,
+    _request_header_size,
     _read_bounded_body,
 )
 
@@ -135,3 +137,21 @@ def test_effective_body_limit_uses_stricter_global_or_site_limit():
     assert _effective_body_limit(1024, site) == 512
     assert _effective_body_limit(256, site) == 256
     assert _effective_body_limit(1024, None) == 1024
+
+
+
+def test_effective_path_limit_uses_stricter_global_or_site_limit():
+    site = SiteConfig(
+        id="short-path",
+        hostnames=["short.example.test"],
+        upstream_origin="http://upstream:5000",
+        max_path_bytes=1024,
+    )
+    assert _effective_path_limit(8192, site) == 1024
+    assert _effective_path_limit(512, site) == 512
+    assert _effective_path_limit(8192, None) == 8192
+
+
+def test_request_header_size_counts_names_values_and_separators():
+    headers = [(b"host", b"example.test"), (b"user-agent", b"test")]
+    assert _request_header_size(headers) == sum(len(k) + len(v) + 4 for k, v in headers)
