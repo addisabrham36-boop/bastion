@@ -305,7 +305,12 @@ def _make_403_response(accept_header: str, rule_id: str, reason: str, client_ip:
         return HTMLResponse(content=html, status_code=403)
 
     return Response(
-        content=f'{{"blocked": true, "rule": "{safe_rule_id}", "reason": "{safe_reason}", "status": 403}}',
+        content=json.dumps({
+            "blocked": True,
+            "rule": rule_id,
+            "reason": reason,
+            "status": 403,
+        }),
         status_code=403,
         media_type="application/json",
     )
