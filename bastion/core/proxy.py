@@ -506,14 +506,48 @@ def _make_429_response(accept_header: str, retry_after: int, client_ip: str, pat
     )
 
 
+async def _read_bounded_body(request: Request, max_bytes: int) -> Optional[bytes]:
+    """Read a request body without buffering more than the configured limit."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header") from exc
+        if declared_length < 0:
+            raise ValueError("Invalid Content-Length header")
+        if declared_length > max_bytes:
+            return None
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            return None
+        body.extend(chunk)
+    return bytes(body)
+
+
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 async def waf_proxy(request: Request, path: str):
     start_time = time.perf_counter()
-    body = await request.body()
+    settings = get_settings()
+    try:
+        body = await _read_bounded_body(request, settings.bastion_max_body_bytes)
+    except ValueError:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Bad Request", "message": "Invalid Content-Length header."},
+        )
+    if body is None:
+        return JSONResponse(
+            status_code=413,
+            content={"error": "Payload Too Large", "message": "Request body exceeds the configured limit."},
+        )
+
     query_string = request.url.query
     headers = dict(request.headers)
     peer_ip = request.client.host if request.client else "127.0.0.1"
-    trusted_cidrs = get_settings().trusted_proxies_list
+    trusted_cidrs = settings.trusted_proxies_list
     client_ip, ip_source = resolve_client_ip(peer_ip, headers, trusted_cidrs)
     host_header = request.headers.get("host", "127.0.0.1:8080")
     accept_header = headers.get("accept", "")
