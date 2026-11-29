@@ -2,7 +2,7 @@
 
 **Branch:** `release-hardening`  
 **Audit basis:** Static review of the repository tree and source files.  
-**Execution status:** The changes in this branch have not yet been run through the project's test suite or a Docker deployment. Do not interpret this document as a passing release certification.
+**Execution status:** GitHub Actions run [#46259313089](https://github.com/addisabrham36-boop/bastion/actions/runs/46259313089) passed on 2026-11-29: Python compilation succeeded and the suite reported **405 passed, 1 skipped**. The skipped test requires a live Redis instance. A full Docker Compose deployment has not yet been executed, so this is not a production release certification.
 
 ## Completed in this branch
 
