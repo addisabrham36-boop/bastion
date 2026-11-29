@@ -1,5 +1,7 @@
 # Bastion-TIP Security Boundaries and Known Limitations
 
+> **Partially historical.** The statements under validated boundaries require re-verification against the current implementation. This document does not override the known blockers in [RELEASE_AUDIT.md](RELEASE_AUDIT.md).
+
 ## 1. Validated Security Boundaries
 - **Strict Upstream Routing:** Upstream origins are sourced solely from trusted site configurations (`sites.yaml`). Inbound requests cannot specify or override the destination host.
 - **Header Forwarding Trust:** Forwarding headers (`X-Forwarded-For`, `Forwarded`) are only respected if the immediate TCP/ASGI peer is inside a configured trusted CIDR (`BASTION_TRUSTED_PROXY_CIDRS`). Direct public requests cannot spoof their identity.

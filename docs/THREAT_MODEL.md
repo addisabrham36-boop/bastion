@@ -4,6 +4,8 @@
 **Context:** INSA Graduation Demonstration — Educational WAF & Threat Intelligence Platform  
 **Target:** Bastion-TIP (Python 3.13+, FastAPI, Redis 7, OpenSearch 3.9.0)
 
+> **Threat-model intent, not release certification.** Mitigations in this document describe design goals and must not be assumed implemented or verified merely because they appear here. The current code has known gaps in routing, control-plane persistence, dashboard integration, and session lifecycle. See [RELEASE_AUDIT.md](RELEASE_AUDIT.md).
+
 ---
 
 ## 1. System Overview & Current-State Architecture
