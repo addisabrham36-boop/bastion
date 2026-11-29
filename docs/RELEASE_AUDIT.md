@@ -1,0 +1,58 @@
+# Bastion-TIP Release Audit
+
+**Branch:** `release-hardening`  
+**Audit basis:** Static review of the repository tree and source files.  
+**Execution status:** The changes in this branch have not yet been run through the project's test suite or a Docker deployment. Do not interpret this document as a passing release certification.
+
+## Completed in this branch
+
+- Removed the tracked runtime log `bastion.log`.
+- Removed the orphaned root-level `test_app.py`.
+- Removed the malformed duplicate `vulnerable_target/app,py`; the actual lab entry point remains `vulnerable_target/app.py`.
+- Expanded `.gitignore` for logs, local databases, secrets, caches and build outputs.
+- Removed the known default admin password and pre-seeded development session tokens from the Control API.
+- Added environment-configured administrator password-hash authentication and expiring in-memory sessions.
+- Corrected Bearer scheme parsing and a Redis consumer-group name comparison.
+- Added bounded streaming reads for proxy request bodies instead of unconditionally buffering the entire body.
+- Escaped untrusted values in HTML block/error pages and used JSON serialization for the 403/502 JSON responses.
+- Added regression tests for the new body-limit and response-rendering behavior, and updated session-related tests.
+
+## Verified release blockers
+
+| Area | Finding | Required work |
+|---|---|---|
+| Site routing | The live proxy resolves upstream destinations and enforcement mode from SQLite, while thresholds and other site policy come from YAML. There are two sources of truth. | Consolidate site configuration and runtime state behind one repository/service. |
+| Vulnerable lab | The YAML contains a `demo-site` entry, but SQLite seeds only the portfolio aliases. The live proxy routes through SQLite, so starting the lab profile does not prove that traffic on port 8080 reaches the vulnerable app. | Add explicit, tested lab routing and verify the complete WAF-to-lab request path. |
+| Site mode control | `POST /api/v1/sites/{site_id}/mode` currently records an in-memory audit entry and returns success without changing the site's effective persisted mode. | Implement persistent mutation, validate the site ID, and verify the proxy observes the change. |
+| Rule management | The Control API imports a rule-toggle schema but does not expose a complete authenticated rule-management endpoint set. | Implement list/toggle/bulk-toggle operations with validation, persistence, and tests. |
+| Threat intelligence management | The Control API imports an IOC request schema but does not expose the promised authenticated IOC management endpoints. | Implement validated add/list/remove/import operations and persistence tests. |
+| Dashboard | `dashboard/index.html` and `api/server.py` are legacy components. The old API includes unauthenticated state-changing endpoints and wildcard credentialed CORS. The active Compose stack does not run it. | Replace or secure the old API, implement CSRF/CORS policy, and integrate the dashboard with the authenticated Control API. |
+| Sessions | Control API sessions are process-local and disappear on restart. There is no logout/revocation endpoint or persistent session store. | Decide the deployment session model, add revocation, and document multi-worker behavior. |
+| Body policy | Streaming now enforces the global `BASTION_MAX_BODY_BYTES` limit. Per-site `max_body_bytes` still needs to be enforced consistently. | Apply the effective minimum of global and site limits and test boundary cases. |
+| Compose configuration | The example environment used host-loopback service URLs for containers and omitted the required initial OpenSearch admin password. | Keep container-to-container URLs on Compose service DNS and provide every required variable in the template. |
+| Health checks | The telemetry health check only checks that PID 1 exists; that does not establish Redis consumption or successful OpenSearch indexing. | Add a real worker heartbeat/readiness signal. |
+| Docker image | The Dockerfile's old exposed/health-check port and default command do not match the current gateway process. | Align image metadata, command and health checks with the Compose service. |
+| Launcher | `main.py` contains shell-based command construction and known fallback OpenSearch credentials/TLS bypass behavior. | Replace shell strings with argument arrays, remove credential fallbacks, and verify TLS behavior. |
+| Documentation | Historical test totals and port references are inconsistent across older documents. | Re-run the suite and update documentation only from observed results. |
+
+## CVE catalog audit
+
+- `generate_cve_db.py` contains 351 unique static CVE records.
+- Its generator writes to `cve_data/cve_database.json`, which is not committed in the audited tree.
+- The generator's description claiming 1,000+ records is inaccurate.
+- The CLI is a standalone local utility, not integrated into the WAF request path and not backed by a live NVD feed.
+
+The README now describes this as an optional static educational catalog and avoids presenting it as a live threat-intelligence feed.
+
+## Release acceptance criteria
+
+A release should not be tagged or merged as production-ready until all of the following are true:
+
+1. The full test suite passes from a clean checkout, including the newly added regression tests.
+2. Docker Compose starts with only documented environment variables and every service reports a meaningful health state.
+3. Site routing and mode changes have one authoritative source of truth and persist across restarts.
+4. The vulnerable lab is demonstrably reachable through the WAF only when explicitly enabled.
+5. Control API authentication, authorization, session revocation, rule management, and IOC management are tested.
+6. The dashboard is either integrated securely or clearly removed from the supported feature list.
+7. Request-size limits, error rendering, proxy header handling, and upstream routing have regression coverage.
+8. README, architecture, threat model, and implementation status documents match the tested implementation.

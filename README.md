@@ -1,212 +1,150 @@
-# Bastion WAF 
+# Bastion-TIP
 
-Bastion is a reverse-proxy Web Application Firewall (WAF) and Threat Intelligence Platform built as an educational project at the Institute of Software and Advanced Technology (INSA). It is designed to demonstrate real-world WAF architecture including rule-based traffic inspection, scored threat detection, IOC enrichment, rate limiting, and live telemetry.
+Bastion-TIP is an educational Web Application Firewall (WAF) and threat-intelligence project. It uses a Python reverse proxy to inspect HTTP requests, evaluate detection rules, apply per-site defense decisions, consult threat indicators, enforce rate limits, and publish security events for indexing.
 
-All traffic flows through the proxy on port `8080`. Clean requests are forwarded to the configured upstream. Detected attacks are blocked (prevention mode) or logged (detection mode) before the request reaches the backend.
+> **Release status:** Hardening is in progress. This repository is not yet a production-ready WAF. See [the release audit](docs/RELEASE_AUDIT.md) for verified gaps and work remaining.
 
----
+## What is included
 
-## Components
+- HTTP reverse proxy and request inspection pipeline.
+- Rule registry with SQL injection, XSS, traversal, command injection, SSRF, protocol, and other detection families.
+- Detection and prevention decision modes.
+- Redis-backed IOC lookup, rate limiting, and event streaming.
+- Telemetry worker that indexes events into OpenSearch.
+- Optional vulnerable Flask application for isolated security testing.
+- SQLite persistence for local rules, protected-site metadata, and event metrics.
 
-| Component | Port | Purpose |
-|---|---|---|
-| WAF Reverse Proxy | `8080` | Inspects and forwards HTTP traffic |
-| Security Dashboard | `8000` | Live telemetry, rule management, site configuration |
-| OpenSearch (Docker) | `9200` / `5601` | Log storage and Discover UI |
-| Redis (Docker) | `6379` | Rate limiting, IOC cache, telemetry stream |
+## Active Docker Compose services
 
----
+| Service | Host port | Purpose |
+|---|---:|---|
+| WAF proxy | `127.0.0.1:8080` | Inspects and forwards protected HTTP requests |
+| Control API | `127.0.0.1:9000` | Health and control-plane API |
+| Redis | `127.0.0.1:6379` | IOC cache, rate limiter, event stream |
+| OpenSearch | `127.0.0.1:9200` | Security-event storage |
+| OpenSearch Dashboards | `127.0.0.1:5601` | OpenSearch data exploration |
+| Vulnerable lab | `127.0.0.1:5000` | Optional demo target, started only with the `lab` profile |
 
-## Detection Coverage
-
-152 rules are registered across three layers:
-
-**Adapted legacy rules (142)** — OWASP CRS-aligned, grouped by attack category:
-
-| Category | Rule IDs | Threats Covered |
-|---|---|---|
-| SQL Injection | `942xxx` | UNION select, tautologies, time-based blind, stacked queries, schema extraction |
-| Cross-Site Scripting | `941xxx` | Script tags, event handlers, `javascript:` URIs, SVG/iframe injection, DOM sinks |
-| Path Traversal / LFI | `930xxx` | `../` sequences, encoded slashes, `/etc/passwd`, `/proc/self`, Windows paths |
-| Remote Code Execution | `932xxx` | Shell chaining (`|`, `;`, `&&`), reverse shells, common system binaries |
-| SSRF | `934xxx` | Cloud metadata endpoints, RFC 1918 subnets, dangerous protocol schemes |
-| Java / Log4Shell | `944xxx` | `${jndi:ldap://}`, Java EL and OGNL expressions, deserialization payloads |
-| PHP Injection | `933xxx` | `eval(base64_decode())`, `php://filter`, `data://` wrappers |
-| Remote File Inclusion | `950xxx` | Remote URL inclusion, parameter-based path traversal |
-| NoSQL Injection | `951xxx` | MongoDB operators (`$where`, `$ne`, `$regex`), Redis/CouchDB probing |
-| Template Injection (SSTI) | `952xxx` | Jinja2, Twig, FreeMarker, Smarty, Velocity, Handlebars expressions |
-| XXE | `953xxx` | `<!DOCTYPE>` external entities, `SYSTEM file://` and `http://` disclosures |
-| HTTP Protocol | `920xxx` | Disallowed methods, header anomalies, oversized values, CRLF injection |
-| Request Smuggling | `921xxx` | Conflicting `Transfer-Encoding`/`Content-Length`, chunked transfer obfuscation |
-| Scanner Detection | `913xxx` | Nikto, SQLMap, Nuclei, Acunetix, Burp, path-probing user agents |
-| Client-Side / Logic | `960xxx` | Prototype pollution, open redirects, dangerous upload extensions |
-
-**Native scored rules (4)** — PAYLOAD_CMDI_001, PAYLOAD_SQLI_001, PAYLOAD_TRAVERSAL_001, PAYLOAD_XSS_001
-
-**Blocklist rules (2)** — BLOCKLIST_IP, BLOCKLIST_UA
-
-**IOC rules (3)** — IOC_IP_THREAT, IOC_DOMAIN_THREAT, IOC_PATH_THREAT
-
-**Rate limit rule (1)** — RATE_LIMIT_EXCEEDED
-
----
+The legacy SOC frontend in `dashboard/index.html` and its API in `api/server.py` are **not wired into the active Compose stack**. The legacy API currently has unauthenticated state-changing endpoints, so do not expose or run it as an administrative service. Completing a secure dashboard integration is a release blocker.
 
 ## Requirements
 
-- Python 3.13
-- Docker and Docker Compose (for Redis and OpenSearch)
-- Packages listed in `requirements.txt`
+- Docker Engine and Docker Compose v2.
+- Python 3.11 or newer for local tooling and tests.
+- Git.
 
-For Brotli decompression support:
+## Quick start
 
-```bash
-venv/bin/pip install 'brotli>=1.1.0'
-```
+1. Clone the repository and enter its directory.
+2. Copy the environment template:
 
----
+   ```bash
+   cp .env.example .env
+   ```
 
-## Setup
+3. Set strong, unique values for `OPENSEARCH_INITIAL_ADMIN_PASSWORD` and `OPENSEARCH_PASSWORD` in `.env`. Keep `.env` private.
+4. Build and start the stack:
 
-```bash
-git clone <repo-url>
-cd bastion
-python -m venv venv
-venv/bin/pip install -r requirements.txt
-```
+   ```bash
+   docker compose up -d --build
+   ```
 
-Initialise the database (creates `bastion.db` with all 152 rules):
+5. Check service state:
 
-```bash
-venv/bin/python -c "from database.db import init_db; init_db()"
-```
+   ```bash
+   docker compose ps
+   docker compose logs --tail=100 bastion telemetry
+   ```
 
----
+The WAF proxy listens on `http://127.0.0.1:8080`. The control API health endpoints are `/health/live` and `/health/ready` on port `9000`.
 
-## Running
-
-### Without Docker (proxy only)
+To use the helper launcher instead:
 
 ```bash
-venv/bin/python -m uvicorn bastion.core.proxy:app --host 0.0.0.0 --port 8080
+bash start.sh start
+bash start.sh status
+bash start.sh stop
 ```
 
-### With Docker Compose (full stack)
+## Optional vulnerable lab
+
+The deliberately vulnerable Flask application is isolated behind the Compose `lab` profile and binds only to loopback:
 
 ```bash
-docker compose up -d --build
+docker compose --profile lab up -d demo-upstream
+docker compose stop demo-upstream
 ```
 
-This starts the WAF proxy, Redis, OpenSearch, and the security dashboard together.
+It is intentionally unsafe and must remain isolated. **The current WAF-to-lab site-routing integration is not complete**, so do not assume that starting the lab automatically means requests sent through port 8080 are being forwarded to it. See the release audit.
 
-### CLI
+## Control API authentication
+
+The control API does not ship with a default administrator password or pre-created development tokens. Configure a password hash before using the login endpoint.
+
+Generate a PBKDF2 password hash from the project root:
 
 ```bash
-# Start the full stack
-bastion start
-
-# Stop the full stack
-bastion stop
-
-# Show status
-bastion status
+python -c "from bastion.auth.passwords import hash_password; print(hash_password('replace-this-password'))"
 ```
 
----
-
-## Vulnerable Banking Lab
-
-A deliberately vulnerable Flask banking application is included for testing. It runs on port `5000` and is accessed through the WAF proxy at `http://127.0.0.1:8080`.
-
-```bash
-# Start the WAF stack + vulnerable lab
-bastion lab start
-
-# Stop
-bastion lab stop
-
-# Check status
-bastion lab status
-```
-
-The lab target is only started when the `lab` Docker Compose profile is active. It is not included in the default `docker compose up` command.
-
----
+Put the resulting value in `BASTION_ADMIN_PASSWORD_HASH` in `.env`, and set `BASTION_ADMIN_USERNAME` to the desired administrator name. Sessions are held in process memory and expire after `BASTION_SESSION_TTL_SECONDS`; restarting the gateway invalidates them.
 
 ## Configuration
 
-Settings are read from environment variables (or a `.env` file). Key variables:
+Important variables are documented in `.env.example`. Compose uses service DNS names for internal connections (for example, `redis` and `opensearch`). Do not replace these with `127.0.0.1` inside containers.
 
-| Variable | Default | Description |
-|---|---|---|
-| `UPSTREAM_URL` | — | Backend URL to forward clean traffic to |
-| `BASTION_RATE_LIMIT_ENABLED` | `true` | Set to `false` to disable rate limiting at runtime |
-| `BASTION_RATE_LIMIT_TIMEOUT_SECONDS` | `0.1` | Redis timeout for rate limit checks |
-| `BASTION_IOC_TIMEOUT_SECONDS` | `0.1` | Redis timeout for IOC lookups |
-| `REDIS_URL` | `redis://redis:6379/0` | Redis connection string |
-| `OPENSEARCH_URL` | `http://opensearch:9200` | OpenSearch endpoint |
+- `BASTION_DEFAULT_MODE`: default decision mode (`detection` or `prevention`).
+- `BASTION_MAX_BODY_BYTES`: maximum request body buffered by the WAF proxy.
+- `BASTION_TRUSTED_PROXY_CIDRS`: networks allowed to supply trusted forwarding headers.
+- `BASTION_RATE_LIMIT_ENABLED`: global rate-limiter switch.
+- `REDIS_URL`: Redis connection string.
+- `OPENSEARCH_URL`, `OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD`: OpenSearch connection settings.
+- `OPENSEARCH_VERIFY_TLS`: TLS certificate verification policy.
 
-Rate limiting uses a Redis sliding window. If Redis is unavailable, the limiter fails open (requests proceed). The kill switch (`BASTION_RATE_LIMIT_ENABLED=false`) disables rate limiting without affecting WAF rule inspection or IOC checks.
+Keep the published host ports bound to loopback unless a deliberate network exposure plan, authentication, TLS, and firewall policy are in place.
 
----
+## Tests
 
-## Defense Modes
-
-Each protected site can be set independently per domain:
-
-- **Prevention mode** — Requests matching a rule threshold are blocked and return `403`.
-- **Detection mode** — Attacks are logged but not blocked. The request is forwarded to the upstream.
-
-The mode is changed through the dashboard or directly in the database.
-
----
-
-## Running Tests
+Create and activate a virtual environment, install the project requirements and run:
 
 ```bash
-venv/bin/pytest tests/ -v
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip install pytest pytest-asyncio
+pytest tests/ -v
 ```
 
-Expected result: 394 passed, 1 skipped (live Redis test), 0 failed.
+Do not rely on historical test totals in older documents. Use the output from the current checkout as the test result.
 
-The skipped test (`test_rate_limiter_real_redis_sliding_window`) requires a running Redis instance and is skipped automatically when Redis is not reachable.
+## Optional CVE catalog utility
 
----
-
-## OpenSearch Integration
-
-The WAF publishes security events to Redis as a stream. A telemetry worker consumes the stream and bulk-indexes events into OpenSearch under the `bastion-waf-events` index.
-
-Fields indexed include `timestamp`, `client.ip`, `decision.enforced_action`, `decision.threat_score`, `detections` (nested array of matched rules), and request/timing metadata. Two saved searches are registered on startup: "All Security Detections" and "Blocked Attack Events".
-
-To bootstrap the index template and saved searches manually:
+`generate_cve_db.py` creates a local JSON catalog consumed by `cve_cli.py`:
 
 ```bash
-venv/bin/python -c "from bastion.opensearch_bootstrap import bootstrap; import asyncio; asyncio.run(bootstrap())"
+python generate_cve_db.py
+python cve_cli.py --help
 ```
 
----
+The generator currently contains **351 static, curated CVE entries**. It is not a live NVD feed, does not contain 1,000+ records, and is not automatically refreshed. Treat its version/affected-range data as educational reference material, not authoritative vulnerability intelligence.
 
-## Project Structure
+## Project layout
 
 ```
 bastion/
-  api/          Control API (rule toggles, site management, status)
-  core/         Proxy, rule engine, decision engine, request context
-  rules/        Rule definitions (142 legacy + native + blocklist)
-  storage/      Redis IOC repository, rate limiter
-  threat_intel/ IOC ingestion and evaluation service
-  telemetry/    Redis stream consumer, OpenSearch bulk indexer
-  opensearch_bootstrap.py  Index template and saved search setup
-database/
-  db.py         SQLite schema, rule seeding, site and event storage
-vulnerable_target/
-  app.py        Deliberately vulnerable Flask banking application (lab)
-tests/
-  integration/  Live proxy integration tests
-  unit/         Isolated component tests
+  api/              Control API routes and schemas
+  auth/             Password hashing and session token helpers
+  core/             Proxy, normalization, rule and decision pipeline
+  proxy/            Site configuration and header policy
+  rules/            Detection rule implementations and registry
+  storage/          Redis, IOC, rate-limit and OpenSearch adapters
+  telemetry/        Redis stream consumer and OpenSearch indexer
+  threat_intel/     IOC ingestion and evaluation
+database/           SQLite persistence and metrics
+vulnerable_target/  Optional intentionally vulnerable lab
+tests/              Unit, integration and regression tests
+docs/               Architecture, threat model and release notes
 ```
-
----
 
 ## License
 
